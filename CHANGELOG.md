@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/), and the project adheres to
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] — Unreleased
+
+Initial release.
+
+### Added
+
+- **Weighted allocation** of parallel worker slots across a pool of environment
+  profiles, with optional per-instance `maxConcurrency` caps. Sharing a single
+  instance across many workers is fully supported.
+- **Per-instance environment injection** — each worker runs with its instance's
+  `env` map; `CYPRESS_`-prefixed variables surface to tests automatically.
+- **Timings-based distribution** — longest-processing-time bin-packing using
+  persisted spec durations, with a drift threshold to avoid file churn and a
+  round-robin fallback on the first run.
+- **Retry on a different instance** — failed specs re-run up to `retries` times,
+  preferring an instance other than the one they failed on.
+- **Lifecycle hooks** — `beforeAll`, `afterAll`, `beforeWorker`, `afterWorker`,
+  run in the orchestrator's Node context for tenant seed/reset.
+- **Reports** — JSON summary and JUnit XML output.
+- **CLI** — `cypress-pool-runner run` with `--concurrency`, `--spec`, `--pool`,
+  `--config`, `--retries`, `--report-json`, `--report-junit`, and `--dry-run`.
+
+### Notes
+
+- Dev-only `esbuild` advisories (dev-server file read/SSRF) are present via the
+  build/test toolchain. They do not apply — the esbuild dev server is never run —
+  and the only upstream fix is a breaking major. Production dependencies report
+  zero vulnerabilities.

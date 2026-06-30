@@ -49,6 +49,19 @@ describe('allocateSlots', () => {
     expect(warnings.some((w) => w.includes('exceeds total per-instance capacity'))).toBe(true);
   });
 
+  it('gives a weight-0 instance no slots and assigns the rest elsewhere', () => {
+    const { slots } = allocateSlots([entry('a', { weight: 0 }), entry('b', { weight: 1 })], 4);
+    expect(countByName(slots)).toEqual({ b: 4 });
+  });
+
+  it('caps below concurrency reduce worker count rather than over-sharing', () => {
+    const { slots } = allocateSlots(
+      [entry('a', { maxConcurrency: 1 }), entry('b', { maxConcurrency: 2 })],
+      10,
+    );
+    expect(slots).toHaveLength(3);
+  });
+
   it('warns when an instance gets zero slots due to low concurrency', () => {
     const { warnings } = allocateSlots([entry('a', { weight: 100 }), entry('b', { weight: 1 })], 1);
     expect(warnings.some((w) => w.includes('"b"') && w.includes('0 slots'))).toBe(true);

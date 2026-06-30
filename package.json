@@ -1,9 +1,10 @@
 {
   "name": "cypress-pool-runner",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Run Cypress specs in parallel across a pool of environment profiles, dividing traffic by weight.",
   "type": "module",
   "license": "MIT",
+  "author": "Jonathan Howell",
   "engines": {
     "node": ">=18"
   },
@@ -22,7 +23,8 @@
   },
   "files": [
     "dist",
-    "bin"
+    "bin",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsup",
@@ -31,7 +33,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "keywords": [
     "cypress",

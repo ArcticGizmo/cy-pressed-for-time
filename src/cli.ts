@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Command } from 'commander';
+import pkg from '../package.json';
 import { applyOverrides, loadConfig, validateConfig } from './config';
 import { buildPlan, runPool } from './orchestrator';
 import { printSummary } from './report';
@@ -55,7 +56,7 @@ const program = new Command();
 program
   .name('cypress-pool-runner')
   .description('Run Cypress specs in parallel across a pool of environment profiles.')
-  .version('0.0.0');
+  .version(pkg.version);
 
 program
   .command('run')

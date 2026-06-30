@@ -171,7 +171,8 @@ See [`plan.md`](./plan.md) for the full roadmap.
 - **Phase 2 — Timings-based distribution** ✅
 - **Phase 3 — Resilience** ✅ (retry on a different instance, lifecycle hooks)
 - **Phase 4 — Reporting & docs** ✅ (JSON + JUnit, this README)
-- Phase 5 — Hardening & release
+- **Phase 5 — Hardening & release** ✅ release-ready (CI matrix, edge cases, LICENSE,
+  CHANGELOG, prepublish gate) — **`npm publish` pending maintainer go-ahead**
 
 ## Development
 
