@@ -28,6 +28,12 @@ const configSchema = z.object({
   timingsFile: z.string().optional(),
   cypress: z.record(z.unknown()).optional(),
   hooks: z.unknown().optional(),
+  report: z
+    .object({
+      json: z.string().optional(),
+      junit: z.string().optional(),
+    })
+    .optional(),
 });
 
 /** Validate an arbitrary value as a PoolRunnerConfig, throwing a readable error. */
@@ -87,13 +93,22 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<PoolR
 export interface CliOverrides {
   concurrency?: number;
   spec?: string;
+  retries?: number;
+  reportJson?: string;
+  reportJunit?: string;
 }
 
 /** Apply CLI flag overrides on top of a loaded config. */
 export function applyOverrides(config: PoolRunnerConfig, overrides: CliOverrides): PoolRunnerConfig {
+  const report = { ...config.report };
+  if (overrides.reportJson !== undefined) report.json = overrides.reportJson;
+  if (overrides.reportJunit !== undefined) report.junit = overrides.reportJunit;
+
   return {
     ...config,
     concurrency: overrides.concurrency ?? config.concurrency,
     specs: overrides.spec ?? config.specs,
+    retries: overrides.retries ?? config.retries,
+    report: report.json || report.junit ? report : config.report,
   };
 }

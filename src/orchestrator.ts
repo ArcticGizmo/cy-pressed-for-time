@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { allocateSlots } from './pool';
 import { createLogger } from './log';
 import { summarize, type RunSummary } from './report';
+import { writeReports } from './reporters';
 import { discoverSpecs, distributeByTimings, distributeRoundRobin } from './specs';
 import {
   loadTimings,
@@ -132,7 +133,12 @@ export async function runPool(
     await persistTimings(plan, firstResults, cwd);
 
     const ordered = [...outcomes.values()].sort((a, b) => (a.spec < b.spec ? -1 : 1));
-    return summarize(ordered, allResults);
+    const summary = summarize(ordered, allResults);
+
+    const written = await writeReports(summary, config.report, cwd);
+    for (const file of written) console.log(`Report written → ${file}`);
+
+    return summary;
   } finally {
     if (hooks.afterAll) {
       try {

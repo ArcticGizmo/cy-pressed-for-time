@@ -29,7 +29,15 @@ export interface CypressPassthrough {
   [key: string]: unknown;
 }
 
-/** Lifecycle hooks (reserved for Phase 3; not yet invoked). */
+/** Optional machine-readable report outputs. */
+export interface ReportConfig {
+  /** Write a JSON summary to this path. */
+  json?: string;
+  /** Write a JUnit XML report to this path. */
+  junit?: string;
+}
+
+/** Lifecycle hooks. */
 export interface PoolRunnerHooks {
   beforeAll?: () => void | Promise<void>;
   afterAll?: () => void | Promise<void>;
@@ -50,8 +58,10 @@ export interface PoolRunnerConfig {
   timingsFile?: string;
   /** Options forwarded to `cypress.run()`. */
   cypress?: CypressPassthrough;
-  /** Lifecycle hooks (Phase 3). */
+  /** Lifecycle hooks. */
   hooks?: PoolRunnerHooks;
+  /** Machine-readable report outputs. */
+  report?: ReportConfig;
 }
 
 // ---------------------------------------------------------------------------

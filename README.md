@@ -10,21 +10,27 @@ workers is fully supported; you control the split with per-instance **weights**.
 > Actions) without Cypress Cloud. Cross-machine distribution is out of scope — see
 > [`cypress-split`](https://github.com/bahmutov/cypress-split) for that.
 
-## Status
+## Why
 
-🚧 Early development. See [`plan.md`](./plan.md) for the phased roadmap.
+Cypress's open-source runner executes specs serially against one environment. If your
+specs contend over shared data in a single tenant, you can't safely parallelize. This
+tool runs many workers at once, each pinned to its own environment profile from a pool,
+so the parallelism is both **fast** (specs spread across workers) and **safe** (workers
+target different instances). You decide the traffic split with weights — including
+pointing several workers at one shared instance.
 
-- **Phase 0 — Scaffolding & tooling** ✅
-- **Phase 1 — Core runner MVP** ✅ (config, weighted allocation, env injection, parallel workers, `--dry-run`)
-- **Phase 2 — Timings-based distribution** ✅ (LPT bin-packing, persisted timings, drift threshold)
-- **Phase 3 — Resilience** ✅ (retry failed specs on a different instance, lifecycle hooks)
-- Phase 4 — Reporting & docs
-- Phase 5 — Hardening & release
+## Install
 
-## How it will work
+```bash
+npm install --save-dev cypress-pool-runner
+# cypress is a peer dependency (>=13) — you already have it
+```
+
+## Quick start
+
+Create `cypress-pool-runner.config.ts` in your project root:
 
 ```ts
-// cypress-pool-runner.config.ts
 import { defineConfig } from 'cypress-pool-runner';
 
 export default defineConfig({
@@ -33,11 +39,12 @@ export default defineConfig({
   pool: [
     {
       name: 'alpha',
-      weight: 3, // gets 3x the slots of a weight-1 entry
+      weight: 3, // 3 of the 6 slots target alpha
       env: { CYPRESS_BASE_URL: 'https://alpha.example.com', CYPRESS_AUTH_TOKEN: '…' },
     },
     {
       name: 'beta',
+      weight: 1, // 1 slot targets beta
       env: { CYPRESS_BASE_URL: 'https://beta.example.com', CYPRESS_AUTH_TOKEN: '…' },
     },
   ],
@@ -46,7 +53,125 @@ export default defineConfig({
 
 ```bash
 npx cypress-pool-runner run
+npx cypress-pool-runner run --dry-run   # preview allocation + spec buckets
 ```
+
+## How it works
+
+1. **Discover** spec files from your glob.
+2. **Allocate** the `concurrency` worker slots across the pool, proportional to each
+   entry's `weight` (largest-remainder apportionment), honoring optional per-instance
+   `maxConcurrency` caps.
+3. **Distribute** specs across the slots — balanced by recorded timings when available
+   (longest-processing-time bin-packing), round-robin on the first run.
+4. **Run** one forked worker per slot, with that instance's `env` injected. Each worker
+   invokes the Cypress Module API on its bucket of specs.
+5. **Retry** (optional) failed specs on a *different* instance.
+6. **Report** an aggregated, spec-level summary and optional JSON/JUnit files.
+
+### Environment injection
+
+Each pool entry's `env` map is injected into its worker process. Cypress automatically
+exposes any `CYPRESS_`-prefixed variable to tests via `Cypress.env()` (with the prefix
+stripped), so `CYPRESS_BASE_URL` becomes `Cypress.env('BASE_URL')` and also sets the
+base URL — no plugin required. Non-prefixed variables are available to your
+`setupNodeEvents` via `process.env`.
+
+## Configuration reference
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `concurrency` | `number` | — | Total parallel worker slots. |
+| `specs` | `string \| string[]` | — | Spec glob(s). |
+| `pool` | `PoolEntry[]` | — | Environment profiles (see below). |
+| `retries` | `number` | `0` | Times a failed spec is retried on a different instance. |
+| `timingsFile` | `string` | `.cypress-pool-runner/timings.json` | Where spec durations are persisted. |
+| `cypress` | `object` | — | Options forwarded to `cypress.run()` (e.g. `browser`, `headed`). |
+| `hooks` | `object` | — | Lifecycle hooks (see below). |
+| `report` | `{ json?, junit? }` | — | Report file paths. |
+
+**`PoolEntry`**
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `name` | `string` | — | Identifier used in logs/reports. |
+| `weight` | `number` | `1` | Share of the worker slots. |
+| `maxConcurrency` | `number` | unlimited | Cap on slots targeting this instance. |
+| `env` | `Record<string,string>` | — | Variables injected into the worker. |
+
+**`hooks`** — all optional, run in the orchestrator's Node context (not in the browser):
+
+| Hook | When | On error |
+|------|------|----------|
+| `beforeAll()` | once before any worker | aborts the run |
+| `afterAll()` | once after all workers (always) | logged |
+| `beforeWorker(entry)` | before each worker forks | fails that slot cleanly |
+| `afterWorker(entry)` | after each worker finishes | logged |
+
+## CLI
+
+```
+cypress-pool-runner run [options]
+
+  -c, --concurrency <n>   total parallel worker slots
+  -s, --spec <glob>       spec glob (overrides config)
+  -p, --pool <file>       pool JSON file (overrides config pool)
+      --config <file>     path to config file
+      --retries <n>       retry failed specs N times on a different instance
+      --report-json <f>   write a JSON summary to this path
+      --report-junit <f>  write a JUnit XML report to this path
+      --dry-run           print allocation + spec buckets without running
+```
+
+## Recipes
+
+**Share one instance, split traffic 70/30**
+
+```ts
+pool: [
+  { name: 'shared', weight: 7, env: { CYPRESS_BASE_URL: 'https://app.example.com' } },
+  { name: 'canary', weight: 3, env: { CYPRESS_BASE_URL: 'https://canary.example.com' } },
+];
+// concurrency: 10 → 7 workers hit shared, 3 hit canary
+```
+
+**Protect a fragile instance with a cap**
+
+```ts
+{ name: 'legacy', weight: 5, maxConcurrency: 2, env: { /* … */ } }
+// never more than 2 concurrent workers, overflow redistributed to others
+```
+
+**Seed/reset each tenant around its worker**
+
+```ts
+hooks: {
+  beforeWorker: async (entry) => resetTenant(entry.env.CYPRESS_BASE_URL),
+}
+```
+
+**GitHub Actions**
+
+```yaml
+- run: npx cypress-pool-runner run --report-junit results/junit.xml
+- uses: actions/upload-artifact@v4
+  if: always()
+  with: { name: e2e-results, path: results/ }
+```
+
+Commit the timings file (`.cypress-pool-runner/timings.json`) — or restore it from cache —
+so distribution stays balanced across CI runs.
+
+## Status
+
+See [`plan.md`](./plan.md) for the full roadmap.
+
+- **Phase 0 — Scaffolding & tooling** ✅
+- **Phase 1 — Core runner MVP** ✅
+- **Phase 2 — Timings-based distribution** ✅
+- **Phase 3 — Resilience** ✅ (retry on a different instance, lifecycle hooks)
+- **Phase 4 — Reporting & docs** ✅ (JSON + JUnit, this README)
+- Phase 5 — Hardening & release
 
 ## Development
 

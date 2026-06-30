@@ -11,6 +11,9 @@ interface RunFlags {
   spec?: string;
   pool?: string;
   config?: string;
+  retries?: number;
+  reportJson?: string;
+  reportJunit?: string;
   dryRun?: boolean;
 }
 
@@ -23,7 +26,13 @@ async function resolveConfig(flags: RunFlags): Promise<PoolRunnerConfig> {
     config = validateConfig({ ...config, pool }, flags.pool);
   }
 
-  return applyOverrides(config, { concurrency: flags.concurrency, spec: flags.spec });
+  return applyOverrides(config, {
+    concurrency: flags.concurrency,
+    spec: flags.spec,
+    retries: flags.retries,
+    reportJson: flags.reportJson,
+    reportJunit: flags.reportJunit,
+  });
 }
 
 function printPlan(config: PoolRunnerConfig, cwd: string): Promise<void> {
@@ -55,6 +64,11 @@ program
   .option('-s, --spec <glob>', 'spec glob (overrides config)')
   .option('-p, --pool <file>', 'pool JSON file (overrides config pool)')
   .option('--config <file>', 'path to config file')
+  .option('--retries <n>', 'retry failed specs N times on a different instance', (v) =>
+    Number.parseInt(v, 10),
+  )
+  .option('--report-json <file>', 'write a JSON summary report to this path')
+  .option('--report-junit <file>', 'write a JUnit XML report to this path')
   .option('--dry-run', 'print allocation and spec buckets without running anything')
   .action(async (flags: RunFlags) => {
     try {
