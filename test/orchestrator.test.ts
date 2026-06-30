@@ -51,8 +51,8 @@ describe('runPool (integration, real forks via stub worker)', () => {
     expect(summary.failed).toBe(true);
 
     // Env injection: each worker observed its own instance's CYPRESS_BASE_URL.
-    const alpha = summary.results.filter((r) => r.instanceName === 'alpha');
-    const beta = summary.results.filter((r) => r.instanceName === 'beta');
+    const alpha = summary.workerResults.filter((r) => r.instanceName === 'alpha');
+    const beta = summary.workerResults.filter((r) => r.instanceName === 'beta');
     expect(alpha.length).toBe(2);
     expect(beta.length).toBe(1);
     expect(alpha.every((r) => r.baseUrl === 'http://alpha')).toBe(true);
@@ -102,5 +102,91 @@ describe('runPool (integration, real forks via stub worker)', () => {
       'cypress/e2e/d.cy.ts',
     ]);
     expect(Object.values(saved).every((v) => typeof v === 'number')).toBe(true);
+  });
+
+  it('retries failed specs on a different instance and recovers', async () => {
+    const config: PoolRunnerConfig = {
+      concurrency: 2,
+      specs: 'cypress/e2e/**/*.cy.ts',
+      timingsFile,
+      retries: 1,
+      pool: [
+        // beta forces failures; alpha passes. Failed specs should move to alpha.
+        { name: 'alpha', env: { CYPRESS_BASE_URL: 'http://alpha' } },
+        { name: 'beta', env: { CYPRESS_BASE_URL: 'http://beta', CYPRESS_FORCE_FAIL: '1' } },
+      ],
+    };
+
+    const summary = await runPool(config, { cwd: projectCwd, workerModule });
+
+    // The two specs that failed on beta were retried on alpha and recovered.
+    expect(summary.failed).toBe(false);
+    expect(summary.failedSpecs).toBe(0);
+    expect(summary.recoveredSpecs).toBe(2);
+    expect(summary.retriedSpecs).toBe(2);
+    // First pass (2 workers) + one retry worker.
+    expect(summary.workerResults.length).toBe(3);
+    const recovered = summary.outcomes.filter((o) => o.attempts > 1);
+    expect(recovered.every((o) => o.instance === 'alpha' && o.passed)).toBe(true);
+  });
+
+  it('runs lifecycle hooks in the orchestrator context', async () => {
+    const calls: string[] = [];
+    const config: PoolRunnerConfig = {
+      concurrency: 2,
+      specs: 'cypress/e2e/**/*.cy.ts',
+      timingsFile,
+      pool: [
+        { name: 'alpha', env: { CYPRESS_BASE_URL: 'http://alpha' } },
+        { name: 'beta', env: { CYPRESS_BASE_URL: 'http://beta' } },
+      ],
+      hooks: {
+        beforeAll: () => {
+          calls.push('beforeAll');
+        },
+        afterAll: () => {
+          calls.push('afterAll');
+        },
+        beforeWorker: (entry) => {
+          calls.push(`beforeWorker:${entry.name}`);
+        },
+        afterWorker: (entry) => {
+          calls.push(`afterWorker:${entry.name}`);
+        },
+      },
+    };
+
+    await runPool(config, { cwd: projectCwd, workerModule });
+
+    expect(calls.filter((c) => c === 'beforeAll')).toHaveLength(1);
+    expect(calls.filter((c) => c === 'afterAll')).toHaveLength(1);
+    expect(calls.filter((c) => c.startsWith('beforeWorker:'))).toHaveLength(2);
+    expect(calls.filter((c) => c.startsWith('afterWorker:'))).toHaveLength(2);
+    expect(calls[0]).toBe('beforeAll');
+    expect(calls.at(-1)).toBe('afterAll');
+  });
+
+  it('fails a slot cleanly when beforeWorker throws', async () => {
+    const config: PoolRunnerConfig = {
+      concurrency: 2,
+      specs: 'cypress/e2e/**/*.cy.ts',
+      timingsFile,
+      pool: [
+        { name: 'alpha', env: { CYPRESS_BASE_URL: 'http://alpha' } },
+        { name: 'beta', env: { CYPRESS_BASE_URL: 'http://beta' } },
+      ],
+      hooks: {
+        beforeWorker: (entry) => {
+          if (entry.name === 'beta') throw new Error('seed failed');
+        },
+      },
+    };
+
+    const summary = await runPool(config, { cwd: projectCwd, workerModule });
+
+    expect(summary.failed).toBe(true);
+    const betaWorker = summary.workerResults.find((r) => r.instanceName === 'beta');
+    expect(betaWorker?.status).toBe('error');
+    expect(betaWorker?.message).toMatch(/beforeWorker/);
   });
 });

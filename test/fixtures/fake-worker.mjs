@@ -5,7 +5,14 @@ process.on('message', (job) => {
   const baseUrl = process.env.CYPRESS_BASE_URL;
   const fail = process.env.CYPRESS_FORCE_FAIL === '1';
 
-  const specResults = job.specs.map((spec) => ({ spec, passed: !fail, durationMs: 5 }));
+  const specResults = job.specs.map((spec) => ({
+    spec,
+    ok: !fail,
+    tests: 1,
+    passes: fail ? 0 : 1,
+    failures: fail ? 1 : 0,
+    durationMs: 5,
+  }));
   const totalFailed = fail ? specResults.length : 0;
 
   process.send(

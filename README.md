@@ -17,7 +17,7 @@ workers is fully supported; you control the split with per-instance **weights**.
 - **Phase 0 — Scaffolding & tooling** ✅
 - **Phase 1 — Core runner MVP** ✅ (config, weighted allocation, env injection, parallel workers, `--dry-run`)
 - **Phase 2 — Timings-based distribution** ✅ (LPT bin-packing, persisted timings, drift threshold)
-- Phase 3 — Resilience (retry on a different instance, lifecycle hooks)
+- **Phase 3 — Resilience** ✅ (retry failed specs on a different instance, lifecycle hooks)
 - Phase 4 — Reporting & docs
 - Phase 5 — Hardening & release
 

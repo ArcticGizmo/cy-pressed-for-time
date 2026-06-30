@@ -74,10 +74,29 @@ export interface WorkerJob {
   cypress?: CypressPassthrough;
 }
 
-/** Per-spec outcome, used for reporting and (Phase 2) timings. */
+/** Per-spec result from one worker run. */
 export interface SpecResult {
   spec: string;
+  /** True when the spec had no failing tests. */
+  ok: boolean;
+  tests: number;
+  passes: number;
+  failures: number;
+  durationMs: number;
+}
+
+/** Final per-spec outcome across the first pass and any retries. */
+export interface SpecOutcome {
+  spec: string;
+  /** Final pass/fail after all attempts. */
   passed: boolean;
+  /** Instance the final attempt ran on. */
+  instance: string;
+  /** Total attempts (1 = no retry). */
+  attempts: number;
+  tests: number;
+  passes: number;
+  failures: number;
   durationMs: number;
 }
 

@@ -59,18 +59,21 @@ export function normalizeCypressResult(
   const runs = results.runs ?? [];
   const specResults: SpecResult[] = runs.map((run) => ({
     spec: run.spec.relative,
-    passed: (run.stats.failures ?? 0) === 0,
+    ok: (run.stats.failures ?? 0) === 0,
+    tests: run.stats.tests ?? 0,
+    passes: run.stats.passes ?? 0,
+    failures: run.stats.failures ?? 0,
     durationMs: run.stats.duration ?? 0,
   }));
-  const totalFailed = results.totalFailed ?? specResults.filter((s) => !s.passed).length;
+  const totalFailed = results.totalFailed ?? specResults.filter((s) => !s.ok).length;
 
   return {
     ...base,
     status: totalFailed > 0 ? 'failed' : 'passed',
     totalTests: results.totalTests ?? specResults.length,
-    totalPassed: results.totalPassed ?? specResults.filter((s) => s.passed).length,
+    totalPassed: results.totalPassed ?? specResults.filter((s) => s.ok).length,
     totalFailed,
-    failedSpecs: specResults.filter((s) => !s.passed).map((s) => s.spec),
+    failedSpecs: specResults.filter((s) => !s.ok).map((s) => s.spec),
     specResults,
   };
 }

@@ -6,7 +6,7 @@ import { loadTimings, mergeTimings, saveTimings } from './timings';
 
 describe('mergeTimings', () => {
   it('adds new specs and flags a change', () => {
-    const { merged, changed } = mergeTimings({}, [{ spec: 'a', passed: true, durationMs: 100 }]);
+    const { merged, changed } = mergeTimings({}, [{ spec: 'a', ok: true, tests: 1, passes: 1, failures: 0, durationMs: 100 }]);
     expect(changed).toBe(true);
     expect(merged.a).toBe(100);
   });
@@ -14,7 +14,7 @@ describe('mergeTimings', () => {
   it('keeps existing value when drift is within threshold', () => {
     const { merged, changed } = mergeTimings(
       { a: 100 },
-      [{ spec: 'a', passed: true, durationMs: 105 }],
+      [{ spec: 'a', ok: true, tests: 1, passes: 1, failures: 0, durationMs: 105 }],
       0.1,
     );
     expect(changed).toBe(false);
@@ -24,7 +24,7 @@ describe('mergeTimings', () => {
   it('updates value when drift exceeds threshold', () => {
     const { merged, changed } = mergeTimings(
       { a: 100 },
-      [{ spec: 'a', passed: true, durationMs: 130 }],
+      [{ spec: 'a', ok: true, tests: 1, passes: 1, failures: 0, durationMs: 130 }],
       0.1,
     );
     expect(changed).toBe(true);
