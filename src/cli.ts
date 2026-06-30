@@ -31,7 +31,8 @@ function printPlan(config: PoolRunnerConfig, cwd: string): Promise<void> {
     for (const warning of plan.warnings) console.warn(`⚠ ${warning}`);
     console.log(
       `Plan: ${plan.specs.length} spec(s) → ${plan.jobs.length} worker(s) ` +
-        `(concurrency ${config.concurrency}).\n`,
+        `(concurrency ${config.concurrency}, ` +
+        `${plan.usedTimings ? 'timings-balanced' : 'round-robin'}).\n`,
     );
     for (const job of plan.jobs) {
       console.log(`  ${job.slot.entry.name}#${job.slot.index}  (${job.specs.length} spec(s))`);

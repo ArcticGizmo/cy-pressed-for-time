@@ -4,8 +4,17 @@ import { fileURLToPath } from 'node:url';
 import { allocateSlots } from './pool';
 import { createLogger } from './log';
 import { summarize, type RunSummary } from './report';
-import { discoverSpecs, distributeRoundRobin } from './specs';
+import { discoverSpecs, distributeByTimings, distributeRoundRobin } from './specs';
+import {
+  loadTimings,
+  mergeTimings,
+  saveTimings,
+  timingsThreshold,
+  type Timings,
+} from './timings';
 import type { PoolRunnerConfig, Slot, WorkerJob, WorkerResult } from './types';
+
+const DEFAULT_TIMINGS_FILE = '.cypress-pool-runner/timings.json';
 
 function defaultWorkerModule(): string {
   return fileURLToPath(new URL('./worker.js', import.meta.url));
@@ -22,6 +31,12 @@ export interface RunPlan {
   warnings: string[];
   /** Slots that actually have specs to run (empty buckets are dropped). */
   jobs: PlannedJob[];
+  /** True when distribution used recorded timings; false on first-run fallback. */
+  usedTimings: boolean;
+  /** Timings loaded for this plan (for post-run merge). */
+  timings: Timings;
+  /** Resolved timings file path. */
+  timingsFile: string;
 }
 
 export interface RunPoolOptions {
@@ -41,12 +56,19 @@ export async function buildPlan(
   }
 
   const { slots, warnings } = allocateSlots(config.pool, config.concurrency);
-  const buckets = distributeRoundRobin(specs, slots.length);
+
+  const timingsFile = config.timingsFile ?? DEFAULT_TIMINGS_FILE;
+  const timings = await loadTimings(timingsFile, cwd);
+  const usedTimings = Object.keys(timings).length > 0;
+  const buckets = usedTimings
+    ? distributeByTimings(specs, slots.length, timings)
+    : distributeRoundRobin(specs, slots.length);
+
   const jobs: PlannedJob[] = slots
     .map((slot, i) => ({ slot, specs: buckets[i] ?? [] }))
     .filter((job) => job.specs.length > 0);
 
-  return { specs, slots, warnings, jobs };
+  return { specs, slots, warnings, jobs, usedTimings, timings, timingsFile };
 }
 
 /** Build a plan and execute it: fork one worker per job with injected env. */
@@ -62,7 +84,8 @@ export async function runPool(
   const instances = new Set(plan.jobs.map((j) => j.slot.entry.name)).size;
   console.log(
     `Running ${plan.specs.length} spec(s) across ${plan.jobs.length} worker(s) ` +
-      `over ${instances} instance(s).`,
+      `over ${instances} instance(s) ` +
+      `(${plan.usedTimings ? 'timings-balanced' : 'round-robin, no timings yet'}).`,
   );
 
   const children = new Set<ChildProcess>();
@@ -72,14 +95,31 @@ export async function runPool(
   process.on('SIGINT', killAll);
   process.on('SIGTERM', killAll);
 
+  let results: WorkerResult[];
   try {
-    const results = await Promise.all(
+    results = await Promise.all(
       plan.jobs.map((job) => runWorker(workerModule, job, config, cwd, children)),
     );
-    return summarize(results);
   } finally {
     process.off('SIGINT', killAll);
     process.off('SIGTERM', killAll);
+  }
+
+  await persistTimings(plan, results, cwd);
+  return summarize(results);
+}
+
+/** Merge fresh durations into the timings file, writing only on meaningful drift. */
+async function persistTimings(plan: RunPlan, results: WorkerResult[], cwd: string): Promise<void> {
+  const specResults = results.flatMap((r) => r.specResults);
+  if (specResults.length === 0) return;
+  const { merged, changed } = mergeTimings(plan.timings, specResults, timingsThreshold());
+  if (!changed) return;
+  try {
+    await saveTimings(plan.timingsFile, cwd, merged);
+    console.log(`Updated spec timings → ${plan.timingsFile}`);
+  } catch (err) {
+    console.warn(`⚠ Could not write timings file: ${err instanceof Error ? err.message : err}`);
   }
 }
 
