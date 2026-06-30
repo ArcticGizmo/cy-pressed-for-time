@@ -42,7 +42,11 @@
     "pool"
   ],
   "dependencies": {
-    "commander": "^12.1.0"
+    "commander": "^12.1.0",
+    "jiti": "^2.4.2",
+    "picocolors": "^1.1.1",
+    "tinyglobby": "^0.2.10",
+    "zod": "^3.24.1"
   },
   "peerDependencies": {
     "cypress": ">=13"

@@ -15,7 +15,7 @@ workers is fully supported; you control the split with per-instance **weights**.
 🚧 Early development. See [`plan.md`](./plan.md) for the phased roadmap.
 
 - **Phase 0 — Scaffolding & tooling** ✅
-- Phase 1 — Core runner MVP (config, weighted allocation, env injection, parallel workers)
+- **Phase 1 — Core runner MVP** ✅ (config, weighted allocation, env injection, parallel workers, `--dry-run`)
 - Phase 2 — Timings-based distribution
 - Phase 3 — Resilience (retry on a different instance, lifecycle hooks)
 - Phase 4 — Reporting & docs
