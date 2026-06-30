@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+// Thin launcher: delegates to the compiled CLI. The package is ESM
+// ("type": "module"), so we dynamically import the built entry. The relative
+// specifier resolves against this file's location on every platform.
+import('../dist/cli.js').catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
