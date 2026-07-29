@@ -118,11 +118,23 @@ stack is already in the worker's raw `line` output.
 
 ```jsonc
 {"type":"test.finished","worker":1,"instance":"beta","spec":"cypress/e2e/b.cy.ts",
- "title":"beta suite fails on purpose","state":"failed","durationMs":20,
- "error":"expected 'x' to equal 'y'"}
+ "title":"beta suite nested group fails on purpose",
+ "titlePath":["beta suite","nested group","fails on purpose"],
+ "state":"failed","durationMs":20,"error":"expected 'x' to equal 'y'",
+ "location":{"file":"cypress/e2e/b.cy.ts","line":6,"column":66}}
 ```
 
 `state` is `passed`, `failed`, or `pending` (a skipped test).
+
+`titlePath` is the suite titles and the test title **unflattened**. `title` is these joined with
+spaces, and the boundaries cannot be recovered from it — so anything that needs the structure
+should read `titlePath`.
+
+`location` is where the failure happened, taken from Cypress' own code frame — the failing
+statement, not the `it(...)` declaration. `file` is spec-relative and POSIX, matching `spec`.
+Present for failures that carry a usable frame; absent for passes. **Prefer it over inferring a
+line by searching the spec**, which cannot handle a dynamically built title and picks the wrong one
+when two describes hold identically named tests.
 
 ### `spec.finished`
 

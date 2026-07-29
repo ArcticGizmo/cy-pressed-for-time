@@ -246,6 +246,24 @@ describe('runPool (integration, real forks via stub worker)', () => {
     expect(failed).toHaveLength(2);
     expect(failed[0]?.type === 'test.finished' && failed[0].error).toBe('expected 1 to equal 2');
     expect(events.some((e) => e.type === 'line' && e.text.includes('##cpr'))).toBe(false);
+
+    // The structured extras survive the reporter → orchestrator hop: the unflattened title, and
+    // the failure's own location (which is what spares a consumer from scanning the spec).
+    const first = failed[0];
+    expect(first?.type === 'test.finished' && first.titlePath).toEqual([
+      'cypress/e2e/b.cy.ts',
+      'works',
+    ]);
+    expect(first?.type === 'test.finished' && first.location).toEqual({
+      file: 'cypress/e2e/b.cy.ts',
+      line: 7,
+      column: 42,
+    });
+
+    // Passing tests carry the title path but no location — there is no failure to point at.
+    const passed = tests.find((e) => e.type === 'test.finished' && e.state === 'passed');
+    expect(passed?.type === 'test.finished' && passed.location).toBeUndefined();
+    expect(passed?.type === 'test.finished' && passed.titlePath).toHaveLength(2);
   });
 
   it('leaves a user-configured cypress reporter alone', async () => {

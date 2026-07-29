@@ -380,9 +380,11 @@ function emitReporterEvent(ctx: RunContext, slot: Slot, payload: ReporterPayload
     ...base,
     spec: payload.spec,
     title: payload.title,
+    titlePath: payload.titlePath,
     state: payload.state,
     durationMs: payload.durationMs,
     error: payload.error,
+    location: payload.location,
   });
 
   const mark = STATE_MARK[payload.state] ?? '?';

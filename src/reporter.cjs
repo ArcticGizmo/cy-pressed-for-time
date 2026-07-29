@@ -45,6 +45,45 @@ function toPosix(file) {
   return typeof file === 'string' ? file.split('\\').join('/') : null;
 }
 
+/** The suite titles plus the test title, unflattened. Mocha knows the boundaries; a joined
+ * `fullTitle()` throws them away and they cannot be recovered from it. */
+function titlePathOf(test) {
+  try {
+    if (test && typeof test.titlePath === 'function') {
+      const path = test.titlePath();
+      if (Array.isArray(path) && path.length > 0) return path.map(String);
+    }
+  } catch {
+    // Fall through — the joined title is still reported.
+  }
+  return undefined;
+}
+
+/**
+ * Where the failure actually happened. Cypress attaches a structured `codeFrame` to assertion
+ * errors, which beats anything a consumer could recover by scanning the spec for the test's
+ * `it(...)`: it points at the failing line rather than the declaration. Falls back to the first
+ * parsed stack frame that names a file, for errors carrying no code frame.
+ */
+function locationOf(err) {
+  if (!err) return undefined;
+
+  const frame = err.codeFrame;
+  if (frame && typeof frame.line === 'number') {
+    const file = toPosix(frame.relativeFile || frame.originalFile || frame.absoluteFile);
+    if (file) return { file, line: frame.line, column: frame.column };
+  }
+
+  const stack = Array.isArray(err.parsedStack) ? err.parsedStack : [];
+  for (const entry of stack) {
+    if (!entry || typeof entry.line !== 'number') continue;
+    const file = toPosix(entry.relativeFile || entry.absoluteFile);
+    if (file) return { file, line: entry.line, column: entry.column };
+  }
+
+  return undefined;
+}
+
 function PoolRunnerReporter(runner) {
   let spec = null;
 
@@ -58,6 +97,7 @@ function PoolRunnerReporter(runner) {
       k: 'test',
       spec,
       title: titleOf(test),
+      titlePath: titlePathOf(test),
       state: 'passed',
       durationMs: (test && test.duration) || 0,
     });
@@ -68,15 +108,24 @@ function PoolRunnerReporter(runner) {
       k: 'test',
       spec,
       title: titleOf(test),
+      titlePath: titlePathOf(test),
       state: 'failed',
       durationMs: (test && test.duration) || 0,
       // First line only — the full stack is already in the worker's raw output.
       error: err && err.message ? String(err.message).split('\n')[0] : 'failed',
+      location: locationOf(err),
     });
   });
 
   runner.on('pending', (test) => {
-    write({ k: 'test', spec, title: titleOf(test), state: 'pending', durationMs: 0 });
+    write({
+      k: 'test',
+      spec,
+      title: titleOf(test),
+      titlePath: titlePathOf(test),
+      state: 'pending',
+      durationMs: 0,
+    });
   });
 }
 

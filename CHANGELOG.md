@@ -34,6 +34,10 @@ Initial release.
 - **Live per-test events** (`events.live` / `--events-live`) — a mocha reporter loaded
   inside Cypress emits `spec.started` and `test.finished` as work happens, instead of
   only at worker exit. Stands down with a warning if `cypress.reporter` is already set.
+  Each test carries `titlePath` (the suite/test titles unflattened, which a joined title
+  cannot express) and, for failures, `location` — the file, line and column of the failing
+  statement from Cypress' own code frame, so a consumer never has to infer it by reading
+  the spec.
 - **CLI** — `cypress-pool-runner run` with `--concurrency`, `--spec`, `--pool`,
   `--config`, `--retries`, `--report-json`, `--report-junit`, `--events`,
   `--events-dir`, `--events-file`, `--events-stdout`, `--events-live`, and `--dry-run`.

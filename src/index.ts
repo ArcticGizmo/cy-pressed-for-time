@@ -22,6 +22,7 @@ export type {
   LineEvent,
   SpecStartedEvent,
   TestFinishedEvent,
+  TestLocation,
   SpecFinishedEvent,
   WorkerFinishedEvent,
   RetryStartedEvent,

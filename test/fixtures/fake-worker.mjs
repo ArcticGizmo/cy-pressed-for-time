@@ -16,9 +16,15 @@ process.on('message', (job) => {
           k: 'test',
           spec,
           title: `${spec} works`,
+          titlePath: [spec, 'works'],
           state: fail ? 'failed' : 'passed',
           durationMs: 3,
-          ...(fail ? { error: 'expected 1 to equal 2' } : {}),
+          ...(fail
+            ? {
+                error: 'expected 1 to equal 2',
+                location: { file: spec, line: 7, column: 42 },
+              }
+            : {}),
         })}\n`,
       );
     }

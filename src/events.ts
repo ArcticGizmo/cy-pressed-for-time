@@ -29,9 +29,11 @@ export type ReporterPayload =
       k: 'test';
       spec: string | null;
       title: string;
+      titlePath?: string[];
       state: 'passed' | 'failed' | 'pending';
       durationMs: number;
       error?: string;
+      location?: TestLocation;
     };
 
 /**
@@ -108,6 +110,15 @@ export interface SpecStartedEvent {
   spec: string;
 }
 
+/** Where a failure happened, as Cypress reported it — not inferred by reading the spec. */
+export interface TestLocation {
+  /** Spec-relative and POSIX, so it matches the `spec` field. */
+  file: string;
+  /** 1-based line of the failing statement — not of the `it(...)` declaration. */
+  line: number;
+  column?: number;
+}
+
 /**
  * One test's result, as it happens. Only emitted when the live reporter is enabled.
  * `spec` is null in the rare case Cypress reported no file for the running suite.
@@ -119,10 +130,21 @@ export interface TestFinishedEvent {
   spec: string | null;
   /** Full mocha title, including parent `describe` blocks. */
   title: string;
+  /**
+   * The suite titles and the test title, unflattened. `title` is these joined with spaces, and the
+   * boundaries cannot be recovered from it — so anything needing the structure wants this.
+   * Absent only if mocha did not supply it.
+   */
+  titlePath?: string[];
   state: 'passed' | 'failed' | 'pending';
   durationMs: number;
   /** First line of the assertion error, for failures. */
   error?: string;
+  /**
+   * Where the failure occurred, from Cypress' own code frame. Present for failures that carry one;
+   * absent for passes, and for failures with no usable frame.
+   */
+  location?: TestLocation;
 }
 
 /**
