@@ -21,10 +21,26 @@ pointing several workers at one shared instance.
 
 ## Install
 
+Not on npm yet — install straight from GitHub:
+
 ```bash
-npm install --save-dev cypress-pool-runner
+npm install --save-dev github:ArcticGizmo/cy-pressed-for-time
 # cypress is a peer dependency (>=13) — you already have it
 ```
+
+A bare `github:` spec tracks the default branch, so pin a tag or commit to keep
+installs reproducible:
+
+```bash
+npm install --save-dev github:ArcticGizmo/cy-pressed-for-time#v0.1.0
+```
+
+The package builds itself on install — npm clones the repo, installs the dev
+toolchain and runs the `prepare` script (`tsup`) — so `dist/` is never committed.
+Installing with `--ignore-scripts` skips that build and the CLI will not run.
+
+Once published, the usual `npm install --save-dev cypress-pool-runner` works and
+no install-time build is needed.
 
 ## Quick start
 

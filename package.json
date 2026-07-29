@@ -5,6 +5,14 @@
   "type": "module",
   "license": "MIT",
   "author": "Jonathan Howell",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ArcticGizmo/cy-pressed-for-time.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ArcticGizmo/cy-pressed-for-time/issues"
+  },
+  "homepage": "https://github.com/ArcticGizmo/cy-pressed-for-time#readme",
   "engines": {
     "node": ">=18"
   },
@@ -34,7 +42,8 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepublishOnly": "npm run lint && npm run typecheck && npm test && npm run build"
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run lint && npm run typecheck && npm test"
   },
   "keywords": [
     "cypress",
