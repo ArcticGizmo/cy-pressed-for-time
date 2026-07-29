@@ -129,6 +129,12 @@ export interface SpecResult {
   passes: number;
   failures: number;
   durationMs: number;
+  /**
+   * Absolute paths of screenshots Cypress captured for this spec, as it resolved them —
+   * so a consumer never has to know where `screenshotsFolder` points. Empty when the run
+   * captured none; absent only when the result did not come from a Cypress run.
+   */
+  screenshots?: string[];
 }
 
 /** Final per-spec outcome across the first pass and any retries. */

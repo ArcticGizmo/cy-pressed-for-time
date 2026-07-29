@@ -141,6 +141,12 @@ export interface SpecFinishedEvent {
   passes: number;
   failures: number;
   durationMs: number;
+  /**
+   * Absolute paths of the screenshots Cypress captured for this spec, as Cypress resolved
+   * them. Present so a viewer can show a failure's screenshot without knowing the project's
+   * `screenshotsFolder`. Omitted when the spec produced none.
+   */
+  screenshots?: string[];
 }
 
 /** A worker slot has exited. `error` means Cypress could not run at all. */

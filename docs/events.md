@@ -128,8 +128,14 @@ stack is already in the worker's raw `line` output.
 
 ```jsonc
 {"type":"spec.finished","worker":1,"instance":"beta","spec":"cypress/e2e/b.cy.ts",
- "ok":false,"tests":1,"passes":0,"failures":1,"durationMs":7}
+ "ok":false,"tests":1,"passes":0,"failures":1,"durationMs":7,
+ "screenshots":["C:\\proj\\cypress\\screenshots\\b.cy.ts\\suite -- fails (failed).png"]}
 ```
+
+`screenshots` holds the **absolute** paths Cypress captured for the spec, exactly as Cypress
+resolved them — so a consumer never has to know where the project's `screenshotsFolder` points, or
+reconstruct Cypress' filename scheme. Omitted when the spec captured none. Unlike `spec`, these are
+left in platform form: they are paths to open, not identities to match.
 
 > **These arrive in a burst when the worker finishes, not as each spec completes.** The
 > Cypress Module API resolves once for the whole bucket, so authoritative per-spec data

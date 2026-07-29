@@ -28,6 +28,9 @@ Initial release.
   `worker.finished`, `retry.started`, `run.finished`, `run.failed`), written to a
   per-run log or streamed on stdout. Event types are exported from the package root;
   the protocol is documented in [`docs/events.md`](./docs/events.md).
+- **Screenshot paths on `spec.finished`** — the absolute paths Cypress captured, as Cypress
+  resolved them, so a consumer never has to guess a project's `screenshotsFolder` or reconstruct
+  Cypress' screenshot filename scheme.
 - **Live per-test events** (`events.live` / `--events-live`) — a mocha reporter loaded
   inside Cypress emits `spec.started` and `test.finished` as work happens, instead of
   only at worker exit. Stands down with a warning if `cypress.reporter` is already set.

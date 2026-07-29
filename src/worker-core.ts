@@ -5,6 +5,11 @@ import type { SpecResult, WorkerJob, WorkerResult } from './types';
 export interface CypressSpecRun {
   spec: { relative: string };
   stats: { tests?: number; passes?: number; failures?: number; duration?: number };
+  /**
+   * Screenshots Cypress captured for this spec, with absolute paths it resolved itself.
+   * Reporting these means consumers never have to guess where `screenshotsFolder` points.
+   */
+  screenshots?: { path?: string }[];
 }
 export interface CypressRunResult {
   status?: string;
@@ -76,6 +81,11 @@ export function normalizeCypressResult(
     passes: run.stats.passes ?? 0,
     failures: run.stats.failures ?? 0,
     durationMs: run.stats.duration ?? 0,
+    // Absolute, as Cypress resolved them — left in platform form since these are paths to
+    // open, not spec identities to match against the glob.
+    screenshots: (run.screenshots ?? [])
+      .map((shot) => shot.path)
+      .filter((path): path is string => typeof path === 'string' && path.length > 0),
   }));
   const totalFailed = results.totalFailed ?? specResults.filter((s) => !s.ok).length;
 

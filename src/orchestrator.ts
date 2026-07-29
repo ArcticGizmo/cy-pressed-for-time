@@ -406,6 +406,7 @@ function emitWorkerEnd(events: EventLog, result: WorkerResult): void {
       passes: sr.passes,
       failures: sr.failures,
       durationMs: sr.durationMs,
+      ...(sr.screenshots?.length ? { screenshots: sr.screenshots } : {}),
     });
   }
   events.emit({
