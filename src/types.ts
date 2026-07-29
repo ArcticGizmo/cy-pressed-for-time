@@ -37,6 +37,29 @@ export interface ReportConfig {
   junit?: string;
 }
 
+/**
+ * NDJSON event stream configuration. Every line of worker output and every lifecycle
+ * transition is written as one JSON object, tagged with the worker slot it came from,
+ * so a viewer can group and search a run without scraping the console.
+ */
+export interface EventsConfig {
+  /**
+   * Directory for per-run logs, written as `<runId>.ndjson`.
+   * Defaults to `.cypress-pool-runner/runs`.
+   */
+  dir?: string;
+  /** Exact file to write. Overrides `dir`. */
+  file?: string;
+  /**
+   * Also stream events on stdout. Human-readable console output is suppressed in this
+   * mode so stdout carries nothing but NDJSON — for a parent process reading the pipe.
+   */
+  stdout?: boolean;
+}
+
+/** `true` enables the event log with default settings. */
+export type EventsOption = boolean | EventsConfig;
+
 /** Lifecycle hooks. */
 export interface PoolRunnerHooks {
   beforeAll?: () => void | Promise<void>;
@@ -62,6 +85,8 @@ export interface PoolRunnerConfig {
   hooks?: PoolRunnerHooks;
   /** Machine-readable report outputs. */
   report?: ReportConfig;
+  /** NDJSON event stream, for live viewers and post-run search. */
+  events?: EventsOption;
 }
 
 // ---------------------------------------------------------------------------

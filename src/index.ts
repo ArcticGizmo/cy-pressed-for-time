@@ -5,7 +5,28 @@ export type {
   PoolEntry,
   PoolRunnerHooks,
   CypressPassthrough,
+  EventsConfig,
+  EventsOption,
 } from './types';
+
+/**
+ * The NDJSON event protocol, for anything consuming a run's event log — a live viewer,
+ * a post-run analysis script, or a codegen target for another language.
+ */
+export type {
+  RunEvent,
+  RunEventBody,
+  EventStream,
+  RunStartedEvent,
+  WorkerStartedEvent,
+  LineEvent,
+  SpecFinishedEvent,
+  WorkerFinishedEvent,
+  RetryStartedEvent,
+  RunFinishedEvent,
+  RunFailedEvent,
+} from './events';
+export { EVENTS_PROTOCOL, DEFAULT_EVENTS_DIR } from './events';
 
 /**
  * Identity helper that gives editors full type-checking and autocomplete for a

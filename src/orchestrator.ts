@@ -2,6 +2,13 @@ import { fork, type ChildProcess } from 'node:child_process';
 import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { allocateSlots } from './pool';
+import {
+  createEventLog,
+  normalizeEvents,
+  EVENTS_PROTOCOL,
+  type EventLog,
+  type EventStream,
+} from './events';
 import { createLogger } from './log';
 import { summarize, type RunSummary } from './report';
 import { writeReports } from './reporters';
@@ -56,6 +63,32 @@ export interface RunPoolOptions {
   cwd?: string;
   /** Override the forked worker module path (used in tests). */
   workerModule?: string;
+  /** Override the generated run id (used in tests). */
+  runId?: string;
+}
+
+/**
+ * Everything a worker launch needs, threaded through the run in one object rather than
+ * as a growing parameter list.
+ */
+interface RunContext {
+  workerModule: string;
+  config: PoolRunnerConfig;
+  cwd: string;
+  children: Set<ChildProcess>;
+  hooks: PoolRunnerHooks;
+  events: EventLog;
+  /** True when NDJSON owns stdout, so human-readable output must be suppressed. */
+  silent: boolean;
+  /** Print an orchestrator-level line and record it as a worker-less `line` event. */
+  note(text: string, stream?: EventStream): void;
+}
+
+function makeNote(events: EventLog, silent: boolean) {
+  return (text: string, stream: EventStream = 'stdout'): void => {
+    if (!silent) (stream === 'stderr' ? console.warn : console.log)(text);
+    events.emit({ type: 'line', worker: null, stream, text });
+  };
 }
 
 /** Discover specs, allocate slots by weight, and assign specs to workers. */
@@ -92,108 +125,207 @@ export async function runPool(
   const cwd = options.cwd ?? process.cwd();
   const workerModule = options.workerModule ?? defaultWorkerModule();
   const hooks = (config.hooks ?? {}) as PoolRunnerHooks;
-  const plan = await buildPlan(config, cwd);
 
-  for (const warning of plan.warnings) console.warn(`⚠ ${warning}`);
-  const instances = new Set(plan.jobs.map((j) => j.slot.entry.name)).size;
-  console.log(
-    `Running ${plan.specs.length} spec(s) across ${plan.jobs.length} worker(s) ` +
-      `over ${instances} instance(s) ` +
-      `(${plan.usedTimings ? 'timings-balanced' : 'round-robin, no timings yet'}).`,
-  );
-
-  const children = new Set<ChildProcess>();
-  const killAll = () => {
-    for (const child of children) child.kill('SIGINT');
-  };
-  process.on('SIGINT', killAll);
-  process.on('SIGTERM', killAll);
+  const eventsConfig = normalizeEvents(config.events);
+  const silent = eventsConfig?.stdout === true;
+  const events = await createEventLog(eventsConfig, cwd, options.runId);
+  const note = makeNote(events, silent);
+  const startedAt = Date.now();
 
   try {
-    if (hooks.beforeAll) await hooks.beforeAll();
-
-    const firstResults = await runJobs(plan.jobs, workerModule, config, cwd, children, hooks);
-    const allResults = [...firstResults];
-    const outcomes = buildOutcomes(firstResults);
-
-    const retries = config.retries ?? 0;
-    for (let attempt = 1; attempt <= retries; attempt++) {
-      const failed = [...outcomes.values()].filter((o) => !o.passed);
-      if (failed.length === 0) break;
-      console.log(
-        `Retry ${attempt}/${retries}: re-running ${failed.length} failed spec(s) ` +
-          `on a different instance...`,
-      );
-      const retryJobs = buildRetryJobs(failed, config.pool, plan.slots.length + allResults.length);
-      const retryResults = await runJobs(retryJobs, workerModule, config, cwd, children, hooks);
-      allResults.push(...retryResults);
-      applyRetryOutcomes(outcomes, retryResults, attempt);
-    }
-
-    await persistTimings(plan, firstResults, cwd);
-
-    const ordered = [...outcomes.values()].sort((a, b) => (a.spec < b.spec ? -1 : 1));
-    const summary = summarize(ordered, allResults);
-
-    const written = await writeReports(summary, config.report, cwd);
-    for (const file of written) console.log(`Report written → ${file}`);
-
-    return summary;
+    return await execute();
+  } catch (err) {
+    events.emit({ type: 'run.failed', message: errMessage(err), durationMs: Date.now() - startedAt });
+    throw err;
   } finally {
-    if (hooks.afterAll) {
-      try {
-        await hooks.afterAll();
-      } catch (err) {
-        console.warn(`⚠ afterAll hook failed: ${errMessage(err)}`);
+    await events.close();
+  }
+
+  async function execute(): Promise<RunSummary> {
+    const plan = await buildPlan(config, cwd);
+    const instanceNames = [...new Set(plan.jobs.map((j) => j.slot.entry.name))];
+
+    // First, so a consumer can lay out its workers before any output arrives.
+    events.emit({
+      type: 'run.started',
+      protocol: EVENTS_PROTOCOL,
+      cwd,
+      concurrency: config.concurrency,
+      totalSpecs: plan.specs.length,
+      workers: plan.jobs.length,
+      instances: instanceNames,
+      usedTimings: plan.usedTimings,
+    });
+
+    for (const warning of plan.warnings) note(`⚠ ${warning}`, 'stderr');
+    note(
+      `Running ${plan.specs.length} spec(s) across ${plan.jobs.length} worker(s) ` +
+        `over ${instanceNames.length} instance(s) ` +
+        `(${plan.usedTimings ? 'timings-balanced' : 'round-robin, no timings yet'}).`,
+    );
+
+    const children = new Set<ChildProcess>();
+    const killAll = () => {
+      for (const child of children) child.kill('SIGINT');
+    };
+    process.on('SIGINT', killAll);
+    process.on('SIGTERM', killAll);
+
+    const ctx: RunContext = { workerModule, config, cwd, children, hooks, events, silent, note };
+
+    try {
+      if (hooks.beforeAll) await hooks.beforeAll();
+
+      const firstResults = await runJobs(ctx, plan.jobs, 1);
+      const allResults = [...firstResults];
+      const outcomes = buildOutcomes(firstResults);
+
+      const retries = config.retries ?? 0;
+      for (let attempt = 1; attempt <= retries; attempt++) {
+        const failed = [...outcomes.values()].filter((o) => !o.passed);
+        if (failed.length === 0) break;
+        events.emit({
+          type: 'retry.started',
+          attempt,
+          of: retries,
+          specs: failed.map((o) => o.spec),
+        });
+        note(
+          `Retry ${attempt}/${retries}: re-running ${failed.length} failed spec(s) ` +
+            `on a different instance...`,
+        );
+        const retryJobs = buildRetryJobs(
+          failed,
+          config.pool,
+          plan.slots.length + allResults.length,
+        );
+        const retryResults = await runJobs(ctx, retryJobs, attempt + 1);
+        allResults.push(...retryResults);
+        applyRetryOutcomes(outcomes, retryResults, attempt);
       }
+
+      await persistTimings(plan, firstResults, cwd, note);
+
+      const ordered = [...outcomes.values()].sort((a, b) => (a.spec < b.spec ? -1 : 1));
+      const summary = summarize(ordered, allResults);
+
+      const written = await writeReports(summary, config.report, cwd);
+      for (const file of written) note(`Report written → ${file}`);
+      if (events.file) note(`Event log → ${events.file}`);
+
+      events.emit({
+        type: 'run.finished',
+        failed: summary.failed,
+        totalSpecs: summary.totalSpecs,
+        passedSpecs: summary.passedSpecs,
+        failedSpecs: summary.failedSpecs,
+        retriedSpecs: summary.retriedSpecs,
+        recoveredSpecs: summary.recoveredSpecs,
+        totalTests: summary.totalTests,
+        totalPassed: summary.totalPassed,
+        totalFailed: summary.totalFailed,
+        durationMs: Date.now() - startedAt,
+      });
+
+      return summary;
+    } finally {
+      if (hooks.afterAll) {
+        try {
+          await hooks.afterAll();
+        } catch (err) {
+          note(`⚠ afterAll hook failed: ${errMessage(err)}`, 'stderr');
+        }
+      }
+      process.off('SIGINT', killAll);
+      process.off('SIGTERM', killAll);
     }
-    process.off('SIGINT', killAll);
-    process.off('SIGTERM', killAll);
   }
 }
 
-function runJobs(
-  jobs: PlannedJob[],
-  workerModule: string,
-  config: PoolRunnerConfig,
-  cwd: string,
-  children: Set<ChildProcess>,
-  hooks: PoolRunnerHooks,
-): Promise<WorkerResult[]> {
-  return Promise.all(
-    jobs.map((job) => runSlotWorker(workerModule, job, config, cwd, children, hooks)),
-  );
+function runJobs(ctx: RunContext, jobs: PlannedJob[], attempt: number): Promise<WorkerResult[]> {
+  return Promise.all(jobs.map((job) => runSlotWorker(ctx, job, attempt)));
 }
 
 /** Run per-worker hooks around a forked worker. A failing beforeWorker fails the slot. */
 async function runSlotWorker(
-  workerModule: string,
+  ctx: RunContext,
   job: PlannedJob,
-  config: PoolRunnerConfig,
-  cwd: string,
-  children: Set<ChildProcess>,
-  hooks: PoolRunnerHooks,
+  attempt: number,
 ): Promise<WorkerResult> {
+  const { slot } = job;
+
+  // Emitted before the hook so every slot has a start event, even one the hook fails.
+  ctx.events.emit({
+    type: 'worker.started',
+    worker: slot.index,
+    instance: slot.entry.name,
+    specs: [...job.specs],
+    baseUrl: slot.entry.env.CYPRESS_BASE_URL,
+    attempt,
+  });
+
+  const result = await runHookedWorker(ctx, job);
+  emitWorkerEnd(ctx.events, result);
+  return result;
+}
+
+async function runHookedWorker(ctx: RunContext, job: PlannedJob): Promise<WorkerResult> {
+  const { hooks } = ctx;
+  const { slot } = job;
+
   if (hooks.beforeWorker) {
     try {
-      await hooks.beforeWorker(job.slot.entry);
+      await hooks.beforeWorker(slot.entry);
     } catch (err) {
       return errorResult(job, `beforeWorker hook failed: ${errMessage(err)}`);
     }
   }
 
-  const result = await runWorker(workerModule, job, config, cwd, children);
+  const result = await runWorker(ctx, job);
 
   if (hooks.afterWorker) {
     try {
-      await hooks.afterWorker(job.slot.entry);
+      await hooks.afterWorker(slot.entry);
     } catch (err) {
-      createLogger(`${job.slot.entry.name}#${job.slot.index}`, job.slot.index).line(
-        `afterWorker hook failed: ${errMessage(err)}`,
-      );
+      workerLine(ctx, slot, 'stderr', `afterWorker hook failed: ${errMessage(err)}`);
     }
   }
   return result;
+}
+
+/** Print a worker-attributed line and record it in the event log. */
+function workerLine(ctx: RunContext, slot: Slot, stream: EventStream, text: string): void {
+  createLogger(`${slot.entry.name}#${slot.index}`, slot.index, ctx.silent).line(text);
+  ctx.events.emit({ type: 'line', worker: slot.index, stream, text });
+}
+
+/** Emit each spec's result, then the worker's own close-out. */
+function emitWorkerEnd(events: EventLog, result: WorkerResult): void {
+  for (const sr of result.specResults) {
+    events.emit({
+      type: 'spec.finished',
+      worker: result.slotIndex,
+      instance: result.instanceName,
+      spec: sr.spec,
+      ok: sr.ok,
+      tests: sr.tests,
+      passes: sr.passes,
+      failures: sr.failures,
+      durationMs: sr.durationMs,
+    });
+  }
+  events.emit({
+    type: 'worker.finished',
+    worker: result.slotIndex,
+    instance: result.instanceName,
+    status: result.status,
+    totalTests: result.totalTests,
+    totalPassed: result.totalPassed,
+    totalFailed: result.totalFailed,
+    failedSpecs: [...result.failedSpecs],
+    durationMs: result.durationMs,
+    message: result.message,
+  });
 }
 
 function errorResult(job: PlannedJob, message: string): WorkerResult {
@@ -301,37 +433,36 @@ function applyRetryOutcomes(
   }
 }
 
-function runWorker(
-  workerModule: string,
-  { slot, specs }: PlannedJob,
-  config: PoolRunnerConfig,
-  cwd: string,
-  children: Set<ChildProcess>,
-): Promise<WorkerResult> {
+function runWorker(ctx: RunContext, { slot, specs }: PlannedJob): Promise<WorkerResult> {
   const job: WorkerJob = {
     slotIndex: slot.index,
     instanceName: slot.entry.name,
     specs,
-    cypress: config.cypress,
+    cypress: ctx.config.cypress,
   };
-  const logger = createLogger(`${slot.entry.name}#${slot.index}`, slot.index);
   const env = { ...process.env, ...slot.entry.env };
+  const sink = (stream: EventStream) => (text: string) => workerLine(ctx, slot, stream, text);
 
   return new Promise<WorkerResult>((resolve) => {
-    const child = fork(workerModule, [], { cwd, env, stdio: ['inherit', 'pipe', 'pipe', 'ipc'] });
-    children.add(child);
-    pipeLines(child.stdout, logger.line);
-    pipeLines(child.stderr, logger.line);
+    const child = fork(ctx.workerModule, [], {
+      cwd: ctx.cwd,
+      env,
+      stdio: ['inherit', 'pipe', 'pipe', 'ipc'],
+    });
+    ctx.children.add(child);
+    // Kept apart so a consumer can distinguish real stderr from ordinary progress.
+    pipeLines(child.stdout, sink('stdout'));
+    pipeLines(child.stderr, sink('stderr'));
 
     let result: WorkerResult | undefined;
     child.on('message', (msg) => {
       result = msg as WorkerResult;
     });
     child.on('error', (err) => {
-      logger.line(`worker process error: ${err.message}`);
+      workerLine(ctx, slot, 'stderr', `worker process error: ${err.message}`);
     });
     child.on('exit', (code) => {
-      children.delete(child);
+      ctx.children.delete(child);
       if (result) {
         resolve(result);
       } else {
@@ -348,16 +479,21 @@ function runWorker(
 }
 
 /** Merge fresh durations into the timings file, writing only on meaningful drift. */
-async function persistTimings(plan: RunPlan, results: WorkerResult[], cwd: string): Promise<void> {
+async function persistTimings(
+  plan: RunPlan,
+  results: WorkerResult[],
+  cwd: string,
+  note: RunContext['note'],
+): Promise<void> {
   const specResults = results.flatMap((r) => r.specResults);
   if (specResults.length === 0) return;
   const { merged, changed } = mergeTimings(plan.timings, specResults, timingsThreshold());
   if (!changed) return;
   try {
     await saveTimings(plan.timingsFile, cwd, merged);
-    console.log(`Updated spec timings → ${plan.timingsFile}`);
+    note(`Updated spec timings → ${plan.timingsFile}`);
   } catch (err) {
-    console.warn(`⚠ Could not write timings file: ${errMessage(err)}`);
+    note(`⚠ Could not write timings file: ${errMessage(err)}`, 'stderr');
   }
 }
 

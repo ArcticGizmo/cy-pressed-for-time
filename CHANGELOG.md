@@ -23,8 +23,14 @@ Initial release.
 - **Lifecycle hooks** — `beforeAll`, `afterAll`, `beforeWorker`, `afterWorker`,
   run in the orchestrator's Node context for tenant seed/reset.
 - **Reports** — JSON summary and JUnit XML output.
+- **NDJSON event stream** — every line of worker output tagged with its slot, plus
+  lifecycle events (`run.started`, `worker.started`, `line`, `spec.finished`,
+  `worker.finished`, `retry.started`, `run.finished`, `run.failed`), written to a
+  per-run log or streamed on stdout. Event types are exported from the package root;
+  the protocol is documented in [`docs/events.md`](./docs/events.md).
 - **CLI** — `cypress-pool-runner run` with `--concurrency`, `--spec`, `--pool`,
-  `--config`, `--retries`, `--report-json`, `--report-junit`, and `--dry-run`.
+  `--config`, `--retries`, `--report-json`, `--report-junit`, `--events`,
+  `--events-dir`, `--events-file`, `--events-stdout`, and `--dry-run`.
 
 ### Notes
 

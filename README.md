@@ -105,6 +105,7 @@ base URL — no plugin required. Non-prefixed variables are available to your
 | `cypress` | `object` | — | Options forwarded to `cypress.run()` (e.g. `browser`, `headed`). |
 | `hooks` | `object` | — | Lifecycle hooks (see below). |
 | `report` | `{ json?, junit? }` | — | Report file paths. |
+| `events` | `boolean \| object` | — | NDJSON event stream (see [Event stream](#event-stream)). |
 
 **`PoolEntry`**
 
@@ -136,8 +137,46 @@ cypress-pool-runner run [options]
       --retries <n>       retry failed specs N times on a different instance
       --report-json <f>   write a JSON summary to this path
       --report-junit <f>  write a JUnit XML report to this path
+      --events            write an NDJSON event log for the run
+      --events-dir <d>    directory for per-run NDJSON event logs
+      --events-file <f>   write the NDJSON event log to this exact path
+      --events-stdout     stream NDJSON events on stdout (suppresses human output)
       --dry-run           print allocation + spec buckets without running
 ```
+
+## Event stream
+
+Interleaved output from six workers is unreadable. `--events` writes a newline-delimited
+JSON log of the run instead — every line of worker output tagged with the slot it came
+from, plus lifecycle transitions — so a viewer can group, aggregate and search it.
+
+```bash
+npx cypress-pool-runner run --events
+# → .cypress-pool-runner/runs/2026-07-29T09-26-50-752Z-27da29.ndjson
+```
+
+```jsonc
+{"seq":1,"t":…,"runId":"…","type":"run.started","protocol":1,"workers":3,"instances":["alpha","beta"]}
+{"seq":3,"t":…,"runId":"…","type":"worker.started","worker":0,"instance":"alpha","attempt":1,"specs":["a.cy.ts"]}
+{"seq":7,"t":…,"runId":"…","type":"line","worker":0,"stream":"stdout","text":"  Running:  a.cy.ts"}
+{"seq":9,"t":…,"runId":"…","type":"spec.finished","worker":0,"spec":"a.cy.ts","ok":true,"durationMs":7}
+{"seq":22,"t":…,"runId":"…","type":"run.finished","failed":false,"totalSpecs":4}
+```
+
+`worker: null` marks orchestrator-level output — the region belonging to no worker.
+`seq` is gapless and monotonic, giving a stable total order and a resume cursor.
+
+Human output is unaffected: the log is written alongside it. `--events-stdout` instead
+puts NDJSON on stdout and suppresses everything else, for a parent process reading the
+child's pipe.
+
+Event shapes are exported as TypeScript types from the package root:
+
+```ts
+import type { RunEvent } from 'cypress-pool-runner';
+```
+
+Full protocol reference: [`docs/events.md`](./docs/events.md).
 
 ## Recipes
 

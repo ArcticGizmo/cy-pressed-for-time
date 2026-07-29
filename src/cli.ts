@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { Command } from 'commander';
 import pkg from '../package.json';
 import { applyOverrides, loadConfig, validateConfig } from './config';
+import { DEFAULT_EVENTS_DIR } from './events';
 import { buildPlan, runPool } from './orchestrator';
 import { printSummary } from './report';
 import type { PoolRunnerConfig } from './types';
@@ -15,6 +16,10 @@ interface RunFlags {
   retries?: number;
   reportJson?: string;
   reportJunit?: string;
+  events?: boolean;
+  eventsDir?: string;
+  eventsFile?: string;
+  eventsStdout?: boolean;
   dryRun?: boolean;
 }
 
@@ -33,6 +38,10 @@ async function resolveConfig(flags: RunFlags): Promise<PoolRunnerConfig> {
     retries: flags.retries,
     reportJson: flags.reportJson,
     reportJunit: flags.reportJunit,
+    events: flags.events,
+    eventsDir: flags.eventsDir,
+    eventsFile: flags.eventsFile,
+    eventsStdout: flags.eventsStdout,
   });
 }
 
@@ -70,6 +79,10 @@ program
   )
   .option('--report-json <file>', 'write a JSON summary report to this path')
   .option('--report-junit <file>', 'write a JUnit XML report to this path')
+  .option('--events', `write an NDJSON event log (default dir ${DEFAULT_EVENTS_DIR})`)
+  .option('--events-dir <dir>', 'directory for per-run NDJSON event logs')
+  .option('--events-file <file>', 'write the NDJSON event log to this exact path')
+  .option('--events-stdout', 'stream NDJSON events on stdout (suppresses human output)')
   .option('--dry-run', 'print allocation and spec buckets without running anything')
   .action(async (flags: RunFlags) => {
     try {
@@ -79,7 +92,8 @@ program
         return;
       }
       const summary = await runPool(config);
-      printSummary(summary);
+      // In stdout mode the NDJSON stream is the only thing allowed on stdout.
+      if (!flags.eventsStdout) printSummary(summary);
       process.exitCode = summary.failed ? 1 : 0;
     } catch (err) {
       console.error(err instanceof Error ? err.message : err);
