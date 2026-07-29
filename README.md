@@ -141,6 +141,7 @@ cypress-pool-runner run [options]
       --events-dir <d>    directory for per-run NDJSON event logs
       --events-file <f>   write the NDJSON event log to this exact path
       --events-stdout     stream NDJSON events on stdout (suppresses human output)
+      --events-live       emit per-test events as they happen
       --dry-run           print allocation + spec buckets without running
 ```
 
@@ -169,6 +170,14 @@ npx cypress-pool-runner run --events
 Human output is unaffected: the log is written alongside it. `--events-stdout` instead
 puts NDJSON on stdout and suppresses everything else, for a parent process reading the
 child's pipe.
+
+Add `--events-live` to install a mocha reporter inside Cypress, so `spec.started` and
+`test.finished` arrive **as tests run** rather than in a burst when each worker exits:
+
+```jsonc
+{"seq":60,"type":"spec.started","worker":0,"instance":"alpha","spec":"cypress/e2e/a.cy.js"}
+{"seq":61,"type":"test.finished","worker":0,"spec":"cypress/e2e/a.cy.js","title":"alpha suite adds up","state":"passed","durationMs":20}
+```
 
 Event shapes are exported as TypeScript types from the package root:
 

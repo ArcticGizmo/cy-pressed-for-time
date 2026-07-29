@@ -55,6 +55,15 @@ export interface EventsConfig {
    * mode so stdout carries nothing but NDJSON — for a parent process reading the pipe.
    */
   stdout?: boolean;
+  /**
+   * Install a mocha reporter inside Cypress so `spec.started` and `test.finished`
+   * events arrive as work happens, rather than in a burst when each worker exits.
+   *
+   * This replaces mocha's per-test tree in the console with an equivalent rendering;
+   * Cypress's own output (run banner, per-spec results, summary table) is unaffected.
+   * Ignored with a warning when `cypress.reporter` is already set.
+   */
+  live?: boolean;
 }
 
 /** `true` enables the event log with default settings. */
@@ -107,6 +116,8 @@ export interface WorkerJob {
   instanceName: string;
   specs: string[];
   cypress?: CypressPassthrough;
+  /** Absolute path to the live mocha reporter, when `events.live` is on. */
+  reporter?: string;
 }
 
 /** Per-spec result from one worker run. */

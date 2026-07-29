@@ -17,6 +17,45 @@ export const EVENTS_PROTOCOL = 1;
 export type EventStream = 'stdout' | 'stderr';
 
 /**
+ * Sentinel the live reporter prefixes its stdout lines with. Must stay in sync with
+ * `PREFIX` in `reporter.cjs` — `events.test.ts` asserts the two agree.
+ */
+export const REPORTER_PREFIX = '##cpr:v1 ';
+
+/** The wire format `reporter.cjs` writes; decoded by {@link parseReporterLine}. */
+export type ReporterPayload =
+  | { k: 'spec.started'; spec: string | null }
+  | {
+      k: 'test';
+      spec: string | null;
+      title: string;
+      state: 'passed' | 'failed' | 'pending';
+      durationMs: number;
+      error?: string;
+    };
+
+/**
+ * Decode a line of worker stdout the live reporter wrote, or null when it isn't one.
+ *
+ * `before` carries any ordinary output that preceded the sentinel on the same line:
+ * Cypress can leave a line unterminated when the reporter writes, so the two collide.
+ * Callers should emit that text as normal output rather than dropping it.
+ */
+export function parseReporterLine(
+  text: string,
+): { before: string; payload: ReporterPayload } | null {
+  const at = text.indexOf(REPORTER_PREFIX);
+  if (at < 0) return null;
+  try {
+    const payload = JSON.parse(text.slice(at + REPORTER_PREFIX.length)) as ReporterPayload;
+    if (payload?.k !== 'spec.started' && payload?.k !== 'test') return null;
+    return { before: text.slice(0, at), payload };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Always the first event. Everything a consumer needs to lay out its UI before any
  * work starts: how many workers exist and which instances they target.
  */
@@ -59,10 +98,38 @@ export interface LineEvent {
 }
 
 /**
+ * A spec has begun running. Live, but only emitted when the live reporter is enabled
+ * (`events.live`) — without it the first structured news of a spec is `spec.finished`.
+ */
+export interface SpecStartedEvent {
+  type: 'spec.started';
+  worker: number;
+  instance: string;
+  spec: string;
+}
+
+/**
+ * One test's result, as it happens. Only emitted when the live reporter is enabled.
+ * `spec` is null in the rare case Cypress reported no file for the running suite.
+ */
+export interface TestFinishedEvent {
+  type: 'test.finished';
+  worker: number;
+  instance: string;
+  spec: string | null;
+  /** Full mocha title, including parent `describe` blocks. */
+  title: string;
+  state: 'passed' | 'failed' | 'pending';
+  durationMs: number;
+  /** First line of the assertion error, for failures. */
+  error?: string;
+}
+
+/**
  * A spec's result. Note these arrive in a burst when the worker finishes, not as each
  * spec completes: the Cypress Module API resolves once for the whole bucket, so
- * per-spec structured data isn't available until then. Live progress comes from the
- * `line` events in the meantime.
+ * authoritative per-spec data isn't available until then. Enable `events.live` for
+ * `spec.started`/`test.finished` as work happens.
  */
 export interface SpecFinishedEvent {
   type: 'spec.finished';
@@ -125,6 +192,8 @@ export type RunEventBody =
   | RunStartedEvent
   | WorkerStartedEvent
   | LineEvent
+  | SpecStartedEvent
+  | TestFinishedEvent
   | SpecFinishedEvent
   | WorkerFinishedEvent
   | RetryStartedEvent
@@ -199,9 +268,14 @@ function disabledLog(runId: string): EventLog {
 }
 
 /**
- * Append-only NDJSON sink. Writes are fire-and-forget and ordered (Node's write stream
- * preserves order and buffers internally); the first error disables the sink for the
- * rest of the run rather than taking the test run down with it.
+ * NDJSON sink. Writes are fire-and-forget and ordered (Node's write stream preserves
+ * order and buffers internally); the first error disables the sink for the rest of the
+ * run rather than taking the test run down with it.
+ *
+ * The file is truncated, not appended: one file is one run. `seq` restarts at 1 every
+ * run, so appending a second run to the same path — which `--events-file` invites, as it
+ * names a fixed path — would leave duplicate sequence numbers and two `run.started`
+ * events in one stream, breaking the ordering guarantee consumers rely on.
  */
 async function fileSink(path: string): Promise<Sink | undefined> {
   try {
@@ -211,7 +285,7 @@ async function fileSink(path: string): Promise<Sink | undefined> {
     return undefined;
   }
 
-  const stream = createWriteStream(path, { flags: 'a' });
+  const stream = createWriteStream(path, { flags: 'w' });
   let broken = false;
   stream.on('error', (err: Error) => {
     if (broken) return;

@@ -28,9 +28,21 @@ Initial release.
   `worker.finished`, `retry.started`, `run.finished`, `run.failed`), written to a
   per-run log or streamed on stdout. Event types are exported from the package root;
   the protocol is documented in [`docs/events.md`](./docs/events.md).
+- **Live per-test events** (`events.live` / `--events-live`) — a mocha reporter loaded
+  inside Cypress emits `spec.started` and `test.finished` as work happens, instead of
+  only at worker exit. Stands down with a warning if `cypress.reporter` is already set.
 - **CLI** — `cypress-pool-runner run` with `--concurrency`, `--spec`, `--pool`,
   `--config`, `--retries`, `--report-json`, `--report-junit`, `--events`,
-  `--events-dir`, `--events-file`, `--events-stdout`, and `--dry-run`.
+  `--events-dir`, `--events-file`, `--events-stdout`, `--events-live`, and `--dry-run`.
+
+### Fixed
+
+- **Spec paths from Cypress are normalized to POSIX.** On Windows the Module API reports
+  `cypress\e2e\a.cy.ts`, while specs are identified everywhere else by the forward-slash
+  path the glob produced. The timings file was therefore written with keys that could
+  never be looked up, silently disabling timings-based distribution on Windows — every
+  spec fell back to the unknown-spec average. Report rows and event correlation were
+  affected the same way.
 
 ### Notes
 

@@ -5,9 +5,11 @@ import { allocateSlots } from './pool';
 import {
   createEventLog,
   normalizeEvents,
+  parseReporterLine,
   EVENTS_PROTOCOL,
   type EventLog,
   type EventStream,
+  type ReporterPayload,
 } from './events';
 import { createLogger } from './log';
 import { summarize, type RunSummary } from './report';
@@ -21,6 +23,7 @@ import {
   type Timings,
 } from './timings';
 import type {
+  EventsConfig,
   PoolEntry,
   PoolRunnerConfig,
   PoolRunnerHooks,
@@ -34,6 +37,11 @@ const DEFAULT_TIMINGS_FILE = '.cypress-pool-runner/timings.json';
 
 function defaultWorkerModule(): string {
   return fileURLToPath(new URL('./worker.js', import.meta.url));
+}
+
+/** Sits beside the built worker in `dist/`, and beside this file in `src/` during dev. */
+function defaultReporterModule(): string {
+  return fileURLToPath(new URL('./reporter.cjs', import.meta.url));
 }
 
 function errMessage(err: unknown): string {
@@ -63,6 +71,8 @@ export interface RunPoolOptions {
   cwd?: string;
   /** Override the forked worker module path (used in tests). */
   workerModule?: string;
+  /** Override the live reporter module path (used in tests). */
+  reporterModule?: string;
   /** Override the generated run id (used in tests). */
   runId?: string;
 }
@@ -73,6 +83,8 @@ export interface RunPoolOptions {
  */
 interface RunContext {
   workerModule: string;
+  /** Live reporter path to hand each worker, or undefined when live mode is off. */
+  reporterModule?: string;
   config: PoolRunnerConfig;
   cwd: string;
   children: Set<ChildProcess>;
@@ -82,6 +94,29 @@ interface RunContext {
   silent: boolean;
   /** Print an orchestrator-level line and record it as a worker-less `line` event. */
   note(text: string, stream?: EventStream): void;
+}
+
+/**
+ * Decide whether workers should run under the live reporter. A reporter the user
+ * configured themselves always wins — silently replacing it would change their output
+ * format — so live mode steps aside with a warning.
+ */
+function resolveLiveReporter(
+  events: EventsConfig | undefined,
+  config: PoolRunnerConfig,
+  options: RunPoolOptions,
+  note: RunContext['note'],
+): string | undefined {
+  if (!events?.live) return undefined;
+  if (config.cypress?.reporter) {
+    note(
+      `⚠ events.live ignored: cypress.reporter is already set to ` +
+        `"${String(config.cypress.reporter)}".`,
+      'stderr',
+    );
+    return undefined;
+  }
+  return options.reporterModule ?? defaultReporterModule();
 }
 
 function makeNote(events: EventLog, silent: boolean) {
@@ -171,7 +206,17 @@ export async function runPool(
     process.on('SIGINT', killAll);
     process.on('SIGTERM', killAll);
 
-    const ctx: RunContext = { workerModule, config, cwd, children, hooks, events, silent, note };
+    const ctx: RunContext = {
+      workerModule,
+      reporterModule: resolveLiveReporter(eventsConfig, config, options, note),
+      config,
+      cwd,
+      children,
+      hooks,
+      events,
+      silent,
+      note,
+    };
 
     try {
       if (hooks.beforeAll) await hooks.beforeAll();
@@ -297,6 +342,55 @@ async function runHookedWorker(ctx: RunContext, job: PlannedJob): Promise<Worker
 function workerLine(ctx: RunContext, slot: Slot, stream: EventStream, text: string): void {
   createLogger(`${slot.entry.name}#${slot.index}`, slot.index, ctx.silent).line(text);
   ctx.events.emit({ type: 'line', worker: slot.index, stream, text });
+}
+
+/**
+ * Worker stdout, with live reporter lines lifted out into structured events. A line
+ * that isn't from the reporter — the overwhelming majority — passes straight through.
+ */
+function stdoutSink(ctx: RunContext, slot: Slot): (text: string) => void {
+  return (text: string) => {
+    const decoded = ctx.reporterModule ? parseReporterLine(text) : null;
+    if (!decoded) {
+      workerLine(ctx, slot, 'stdout', text);
+      return;
+    }
+    // Cypress can leave a line unterminated when the reporter writes over it.
+    if (decoded.before.trim().length > 0) workerLine(ctx, slot, 'stdout', decoded.before);
+    emitReporterEvent(ctx, slot, decoded.payload);
+  };
+}
+
+const STATE_MARK: Record<string, string> = { passed: '✓', failed: '✗', pending: '-' };
+
+/**
+ * Turn a decoded reporter payload into an event, and print a stand-in for the per-test
+ * tree our reporter displaced — so live mode stays readable from a plain terminal.
+ */
+function emitReporterEvent(ctx: RunContext, slot: Slot, payload: ReporterPayload): void {
+  const base = { worker: slot.index, instance: slot.entry.name };
+
+  if (payload.k === 'spec.started') {
+    ctx.events.emit({ type: 'spec.started', ...base, spec: payload.spec ?? '' });
+    return;
+  }
+
+  ctx.events.emit({
+    type: 'test.finished',
+    ...base,
+    spec: payload.spec,
+    title: payload.title,
+    state: payload.state,
+    durationMs: payload.durationMs,
+    error: payload.error,
+  });
+
+  const mark = STATE_MARK[payload.state] ?? '?';
+  const timing = payload.durationMs > 0 ? ` (${payload.durationMs}ms)` : '';
+  const detail = payload.error ? ` — ${payload.error}` : '';
+  createLogger(`${slot.entry.name}#${slot.index}`, slot.index, ctx.silent).line(
+    `  ${mark} ${payload.title}${timing}${detail}`,
+  );
 }
 
 /** Emit each spec's result, then the worker's own close-out. */
@@ -439,9 +533,9 @@ function runWorker(ctx: RunContext, { slot, specs }: PlannedJob): Promise<Worker
     instanceName: slot.entry.name,
     specs,
     cypress: ctx.config.cypress,
+    reporter: ctx.reporterModule,
   };
   const env = { ...process.env, ...slot.entry.env };
-  const sink = (stream: EventStream) => (text: string) => workerLine(ctx, slot, stream, text);
 
   return new Promise<WorkerResult>((resolve) => {
     const child = fork(ctx.workerModule, [], {
@@ -451,8 +545,8 @@ function runWorker(ctx: RunContext, { slot, specs }: PlannedJob): Promise<Worker
     });
     ctx.children.add(child);
     // Kept apart so a consumer can distinguish real stderr from ordinary progress.
-    pipeLines(child.stdout, sink('stdout'));
-    pipeLines(child.stderr, sink('stderr'));
+    pipeLines(child.stdout, stdoutSink(ctx, slot));
+    pipeLines(child.stderr, (text) => workerLine(ctx, slot, 'stderr', text));
 
     let result: WorkerResult | undefined;
     child.on('message', (msg) => {

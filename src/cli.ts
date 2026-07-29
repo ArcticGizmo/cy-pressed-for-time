@@ -20,6 +20,7 @@ interface RunFlags {
   eventsDir?: string;
   eventsFile?: string;
   eventsStdout?: boolean;
+  eventsLive?: boolean;
   dryRun?: boolean;
 }
 
@@ -42,6 +43,7 @@ async function resolveConfig(flags: RunFlags): Promise<PoolRunnerConfig> {
     eventsDir: flags.eventsDir,
     eventsFile: flags.eventsFile,
     eventsStdout: flags.eventsStdout,
+    eventsLive: flags.eventsLive,
   });
 }
 
@@ -83,6 +85,7 @@ program
   .option('--events-dir <dir>', 'directory for per-run NDJSON event logs')
   .option('--events-file <file>', 'write the NDJSON event log to this exact path')
   .option('--events-stdout', 'stream NDJSON events on stdout (suppresses human output)')
+  .option('--events-live', 'emit per-test events as they happen (installs a mocha reporter)')
   .option('--dry-run', 'print allocation and spec buckets without running anything')
   .action(async (flags: RunFlags) => {
     try {

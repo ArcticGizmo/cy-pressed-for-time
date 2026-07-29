@@ -29,6 +29,18 @@ export function loadCypress(): CypressModule {
   return 'default' in mod ? mod.default : mod;
 }
 
+/**
+ * Cypress reports `spec.relative` with the platform separator, so on Windows it comes
+ * back as `cypress\e2e\a.cy.ts`. Everywhere else in the runner a spec is the POSIX path
+ * the glob produced, and those strings are used as identities — timings-file keys,
+ * retry lookups, report rows, and the correlation between `spec.started` and
+ * `spec.finished` events. Normalizing here, at the one boundary where Cypress paths
+ * enter, keeps a spec's identity stable across platforms.
+ */
+function toPosix(spec: string): string {
+  return spec.split('\\').join('/');
+}
+
 /** Convert a Cypress Module API result into our normalized WorkerResult. */
 export function normalizeCypressResult(
   job: WorkerJob,
@@ -58,7 +70,7 @@ export function normalizeCypressResult(
 
   const runs = results.runs ?? [];
   const specResults: SpecResult[] = runs.map((run) => ({
-    spec: run.spec.relative,
+    spec: toPosix(run.spec.relative),
     ok: (run.stats.failures ?? 0) === 0,
     tests: run.stats.tests ?? 0,
     passes: run.stats.passes ?? 0,
@@ -89,6 +101,9 @@ export async function runJob(job: WorkerJob): Promise<WorkerResult> {
     const results = await cypress.run({
       spec: job.specs.join(','),
       ...job.cypress,
+      // Set last: the orchestrator only populates this when the user hasn't chosen
+      // their own reporter, so it can't be clobbering a deliberate choice.
+      ...(job.reporter ? { reporter: job.reporter } : {}),
     });
     return normalizeCypressResult(job, results, { baseUrl, durationMs: Date.now() - startedAt });
   } catch (err) {

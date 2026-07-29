@@ -2,12 +2,15 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createRequire } from 'node:module';
 import {
   createEventLog,
   newRunId,
   normalizeEvents,
+  parseReporterLine,
   resolveEventsFile,
   DEFAULT_EVENTS_DIR,
+  REPORTER_PREFIX,
   type RunEvent,
 } from './events';
 
@@ -73,6 +76,38 @@ describe('resolveEventsFile', () => {
   });
 });
 
+describe('parseReporterLine', () => {
+  const line = (payload: unknown) => `${REPORTER_PREFIX}${JSON.stringify(payload)}`;
+
+  it('shares its sentinel with the reporter module', () => {
+    // The two live in different module systems and cannot import each other.
+    const reporter = createRequire(import.meta.url)('./reporter.cjs') as { PREFIX: string };
+    expect(reporter.PREFIX).toBe(REPORTER_PREFIX);
+  });
+
+  it('returns null for ordinary output', () => {
+    expect(parseReporterLine('  Running:  cypress/e2e/a.cy.ts')).toBeNull();
+    expect(parseReporterLine('')).toBeNull();
+  });
+
+  it('decodes a spec.started payload', () => {
+    const decoded = parseReporterLine(line({ k: 'spec.started', spec: 'a.cy.ts' }));
+    expect(decoded?.payload).toEqual({ k: 'spec.started', spec: 'a.cy.ts' });
+    expect(decoded?.before).toBe('');
+  });
+
+  it('keeps output Cypress left on the same line before the sentinel', () => {
+    const decoded = parseReporterLine(`  Running:  a.cy.ts${line({ k: 'spec.started', spec: 'a' })}`);
+    expect(decoded?.before).toBe('  Running:  a.cy.ts');
+    expect(decoded?.payload.k).toBe('spec.started');
+  });
+
+  it('rejects a malformed or unknown payload so it falls back to raw output', () => {
+    expect(parseReporterLine(`${REPORTER_PREFIX}{not json`)).toBeNull();
+    expect(parseReporterLine(line({ k: 'something-else' }))).toBeNull();
+  });
+});
+
 describe('createEventLog', () => {
   it('is a no-op when events are not configured', async () => {
     const log = await createEventLog(undefined, tmp, 'run-1');
@@ -103,6 +138,22 @@ describe('createEventLog', () => {
     log.emit({ type: 'run.failed', message: 'boom', durationMs: 1 });
     await log.close();
     expect(readEvents(log.file!)).toHaveLength(1);
+  });
+
+  it('truncates a reused file so one file is always exactly one run', async () => {
+    const first = await createEventLog({ file: 'fixed.ndjson' }, tmp, 'run-a');
+    first.emit({ type: 'line', worker: null, stream: 'stdout', text: 'from the first run' });
+    await first.close();
+
+    const second = await createEventLog({ file: 'fixed.ndjson' }, tmp, 'run-b');
+    second.emit({ type: 'line', worker: null, stream: 'stdout', text: 'from the second run' });
+    await second.close();
+
+    // Appending would leave two runs interleaved with duplicate seq numbers.
+    const events = readEvents(join(tmp, 'fixed.ndjson'));
+    expect(events).toHaveLength(1);
+    expect(events[0]?.runId).toBe('run-b');
+    expect(events[0]?.seq).toBe(1);
   });
 
   it('escapes control characters so one event is always one line', async () => {

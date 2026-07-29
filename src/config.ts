@@ -41,6 +41,7 @@ const configSchema = z.object({
         dir: z.string().optional(),
         file: z.string().optional(),
         stdout: z.boolean().optional(),
+        live: z.boolean().optional(),
       }),
     ])
     .optional(),
@@ -110,6 +111,7 @@ export interface CliOverrides {
   eventsDir?: string;
   eventsFile?: string;
   eventsStdout?: boolean;
+  eventsLive?: boolean;
 }
 
 /**
@@ -123,6 +125,7 @@ function mergeEvents(
   const asked =
     overrides.events === true ||
     overrides.eventsStdout === true ||
+    overrides.eventsLive === true ||
     overrides.eventsDir !== undefined ||
     overrides.eventsFile !== undefined;
   if (!asked) return current;
@@ -132,6 +135,7 @@ function mergeEvents(
     ...(overrides.eventsDir !== undefined ? { dir: overrides.eventsDir } : {}),
     ...(overrides.eventsFile !== undefined ? { file: overrides.eventsFile } : {}),
     ...(overrides.eventsStdout === true ? { stdout: true } : {}),
+    ...(overrides.eventsLive === true ? { live: true } : {}),
   };
 }
 

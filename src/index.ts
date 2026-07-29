@@ -20,6 +20,8 @@ export type {
   RunStartedEvent,
   WorkerStartedEvent,
   LineEvent,
+  SpecStartedEvent,
+  TestFinishedEvent,
   SpecFinishedEvent,
   WorkerFinishedEvent,
   RetryStartedEvent,

@@ -14,6 +14,7 @@ cypress-pool-runner run --events                      # .cypress-pool-runner/run
 cypress-pool-runner run --events-dir logs/runs        # per-run file in this directory
 cypress-pool-runner run --events-file logs/latest.ndjson
 cypress-pool-runner run --events-stdout               # NDJSON on stdout, nothing else
+cypress-pool-runner run --events --events-live        # add live per-test events
 ```
 
 Or in config:
@@ -24,6 +25,7 @@ export default defineConfig({
   // events: { dir: 'logs/runs' },
   // events: { file: 'logs/latest.ndjson' },
   // events: { stdout: true },
+  // events: { live: true },
 });
 ```
 
@@ -32,6 +34,22 @@ so stdout carries nothing but events. Use it when a parent process is reading th
 pipe. Every other mode leaves the normal console output untouched.
 
 Asking only for `stdout` writes no file. Any of `dir`/`file` (or a bare `--events`) does.
+
+**A log file is truncated on open — one file is one run.** `seq` restarts at 1 each run,
+so appending a second run to a fixed `--events-file` path would produce duplicate sequence
+numbers and two `run.started` events in one stream. Use `dir` mode to keep history.
+
+### Live mode
+
+`--events-live` installs a mocha reporter inside Cypress so `spec.started` and
+`test.finished` arrive as work happens. Without it, the first structured news of a spec is
+the burst of `spec.finished` events at worker exit.
+
+The cost is small and worth knowing: the reporter replaces mocha's per-test tree in the
+console with an equivalent rendering (`✓ suite test (20ms)`), and Cypress's own output —
+run banner, per-spec header, results block, summary table — is unaffected. If you have
+already set `cypress.reporter` yourself, live mode stands down with a warning rather than
+overwriting your choice.
 
 ## Envelope
 
@@ -86,6 +104,26 @@ Text is verbatim — trailing `\r` stripped, ANSI escapes preserved. The consume
 whether to render or strip them. Cypress writes plain text when its stdout is a pipe
 (which it always is here) unless `FORCE_COLOR` is set.
 
+### `spec.started` *(live mode only)*
+
+```jsonc
+{"type":"spec.started","worker":0,"instance":"alpha","spec":"cypress/e2e/a.cy.ts"}
+```
+
+### `test.finished` *(live mode only)*
+
+One per test, as it completes. `title` is the full mocha title including parent
+`describe` blocks. `error` carries the first line of the assertion failure; the full
+stack is already in the worker's raw `line` output.
+
+```jsonc
+{"type":"test.finished","worker":1,"instance":"beta","spec":"cypress/e2e/b.cy.ts",
+ "title":"beta suite fails on purpose","state":"failed","durationMs":20,
+ "error":"expected 'x' to equal 'y'"}
+```
+
+`state` is `passed`, `failed`, or `pending` (a skipped test).
+
 ### `spec.finished`
 
 ```jsonc
@@ -94,9 +132,13 @@ whether to render or strip them. Cypress writes plain text when its stdout is a 
 ```
 
 > **These arrive in a burst when the worker finishes, not as each spec completes.** The
-> Cypress Module API resolves once for the whole bucket, so structured per-spec data
-> isn't available before then. Live progress comes from `line` events in the meantime.
-> Genuinely live per-test data would need a custom mocha reporter — see below.
+> Cypress Module API resolves once for the whole bucket, so authoritative per-spec data
+> isn't available before then. Enable live mode for progress as it happens; these remain
+> the authoritative totals either way.
+
+Spec paths are always POSIX-style, matching the glob that discovered them, so a
+`spec.started` and its `spec.finished` correlate on every platform. (Cypress itself
+reports Windows paths with backslashes; the runner normalizes at that boundary.)
 
 ### `worker.finished`
 
@@ -155,10 +197,21 @@ observable collection on the UI thread will lock up.
 consumer can `import type { RunEvent } from 'cypress-pool-runner'` and get an exhaustive
 discriminated union on `type`.
 
-## Wanting truly live per-test data
+**Forward compatibility.** Ignore event types you don't recognise rather than failing —
+new ones may be added within protocol 1. Check `protocol` on `run.started` and refuse a
+major version you don't understand.
 
-The Cypress Module API accepts a `reporter` option. Pointing it at a custom mocha reporter
-that emits NDJSON would give per-test pass/fail/error as it happens, rather than a burst at
-worker exit. Two things to watch: reporter output goes to the same stdout the worker already
-pipes, so write to a separate per-slot file or fd; and this is untested here — verify before
-depending on it.
+## How live mode works
+
+Cypress loads the mocha reporter (`reporter.cjs`) inside its own process, and anything that
+reporter writes to stdout surfaces on the stdout of the Node process that called
+`cypress.run()` — which the orchestrator is already piping and reading line by line. The
+reporter writes one prefixed JSON object per event (`##cpr:v1 {…}`); the orchestrator
+recognises the prefix, lifts those lines out of the raw output, and re-emits them as
+`spec.started` / `test.finished` with the worker attribution it already knows.
+
+Cypress instantiates one reporter per spec, and the root suite carries the spec's path —
+that's where spec attribution comes from. Individual tests report no file.
+
+There is no separate channel, socket, or temp file: the existing stdout pipe carries both
+raw output and structured events, distinguished by the prefix.

@@ -213,6 +213,64 @@ describe('runPool (integration, real forks via stub worker)', () => {
     expect(finished?.type === 'run.finished' && finished.totalSpecs).toBe(4);
   });
 
+  it('lifts live reporter output into spec.started and test.finished events', async () => {
+    const config: PoolRunnerConfig = {
+      concurrency: 2,
+      specs: 'cypress/e2e/**/*.cy.ts',
+      timingsFile,
+      events: { file: join(tmp, 'live.ndjson'), live: true },
+      pool: [
+        { name: 'alpha', env: { CYPRESS_BASE_URL: 'http://alpha' } },
+        { name: 'beta', env: { CYPRESS_BASE_URL: 'http://beta', CYPRESS_FORCE_FAIL: '1' } },
+      ],
+    };
+
+    await runPool(config, { cwd: projectCwd, workerModule });
+
+    const events = readFileSync(join(tmp, 'live.ndjson'), 'utf8')
+      .split('\n')
+      .filter((l) => l.length > 0)
+      .map((l) => JSON.parse(l) as RunEvent);
+
+    // One of each per spec, attributed to the worker that emitted it.
+    expect(events.filter((e) => e.type === 'spec.started')).toHaveLength(4);
+    const tests = events.filter((e) => e.type === 'test.finished');
+    expect(tests).toHaveLength(4);
+    expect(tests.every((e) => e.type === 'test.finished' && typeof e.worker === 'number')).toBe(
+      true,
+    );
+
+    // The failing instance's tests carry their error; the reporter lines themselves
+    // must not also show up as raw `line` events.
+    const failed = tests.filter((e) => e.type === 'test.finished' && e.state === 'failed');
+    expect(failed).toHaveLength(2);
+    expect(failed[0]?.type === 'test.finished' && failed[0].error).toBe('expected 1 to equal 2');
+    expect(events.some((e) => e.type === 'line' && e.text.includes('##cpr'))).toBe(false);
+  });
+
+  it('leaves a user-configured cypress reporter alone', async () => {
+    const config: PoolRunnerConfig = {
+      concurrency: 1,
+      specs: 'cypress/e2e/**/*.cy.ts',
+      timingsFile,
+      events: { file: join(tmp, 'clash.ndjson'), live: true },
+      cypress: { reporter: 'mochawesome' },
+      pool: [{ name: 'alpha', env: { CYPRESS_BASE_URL: 'http://alpha' } }],
+    };
+
+    await runPool(config, { cwd: projectCwd, workerModule });
+
+    const events = readFileSync(join(tmp, 'clash.ndjson'), 'utf8')
+      .split('\n')
+      .filter((l) => l.length > 0)
+      .map((l) => JSON.parse(l) as RunEvent);
+
+    expect(events.filter((e) => e.type === 'test.finished')).toHaveLength(0);
+    expect(
+      events.some((e) => e.type === 'line' && e.text.includes('events.live ignored')),
+    ).toBe(true);
+  });
+
   it('records a run.failed event when the run cannot start', async () => {
     const config: PoolRunnerConfig = {
       concurrency: 1,

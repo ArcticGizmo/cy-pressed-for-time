@@ -35,6 +35,29 @@ describe('normalizeCypressResult', () => {
     expect(result.failedSpecs).toEqual([]);
   });
 
+  it('normalizes Windows spec paths to POSIX so spec identity is stable', () => {
+    // Real Cypress on Windows reports `cypress\e2e\a.cy.ts`, but every other part of the
+    // runner identifies a spec by the forward-slash path the glob produced. Without this
+    // the timings file is keyed differently from how it is looked up, and timings-based
+    // distribution silently degrades to the unknown-spec average on Windows.
+    const result = normalizeCypressResult(
+      job,
+      {
+        status: 'finished',
+        runs: [
+          { spec: { relative: 'cypress\\e2e\\a.cy.ts' }, stats: { failures: 0, duration: 10 } },
+          { spec: { relative: 'cypress\\e2e\\b.cy.ts' }, stats: { failures: 1, duration: 20 } },
+        ],
+      },
+      { durationMs: 30 },
+    );
+    expect(result.specResults.map((s) => s.spec)).toEqual([
+      'cypress/e2e/a.cy.ts',
+      'cypress/e2e/b.cy.ts',
+    ]);
+    expect(result.failedSpecs).toEqual(['cypress/e2e/b.cy.ts']);
+  });
+
   it('treats a top-level "failed" status as an error (could not run)', () => {
     const result = normalizeCypressResult(
       job,
