@@ -5,6 +5,31 @@ process.on('message', (job) => {
   const baseUrl = process.env.CYPRESS_BASE_URL;
   const fail = process.env.CYPRESS_FORCE_FAIL === '1';
 
+  // Stand in for the live mocha reporter when the orchestrator asked for one, so the
+  // stdout-decoding path is exercised without launching real Cypress. Prefix must match
+  // REPORTER_PREFIX in src/events.ts.
+  if (job.reporter) {
+    for (const spec of job.specs) {
+      process.stdout.write(`##cpr:v1 ${JSON.stringify({ k: 'spec.started', spec })}\n`);
+      process.stdout.write(
+        `##cpr:v1 ${JSON.stringify({
+          k: 'test',
+          spec,
+          title: `${spec} works`,
+          titlePath: [spec, 'works'],
+          state: fail ? 'failed' : 'passed',
+          durationMs: 3,
+          ...(fail
+            ? {
+                error: 'expected 1 to equal 2',
+                location: { file: spec, line: 7, column: 42 },
+              }
+            : {}),
+        })}\n`,
+      );
+    }
+  }
+
   const specResults = job.specs.map((spec) => ({
     spec,
     ok: !fail,

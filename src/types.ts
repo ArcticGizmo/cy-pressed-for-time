@@ -37,6 +37,38 @@ export interface ReportConfig {
   junit?: string;
 }
 
+/**
+ * NDJSON event stream configuration. Every line of worker output and every lifecycle
+ * transition is written as one JSON object, tagged with the worker slot it came from,
+ * so a viewer can group and search a run without scraping the console.
+ */
+export interface EventsConfig {
+  /**
+   * Directory for per-run logs, written as `<runId>.ndjson`.
+   * Defaults to `.cypress-pool-runner/runs`.
+   */
+  dir?: string;
+  /** Exact file to write. Overrides `dir`. */
+  file?: string;
+  /**
+   * Also stream events on stdout. Human-readable console output is suppressed in this
+   * mode so stdout carries nothing but NDJSON — for a parent process reading the pipe.
+   */
+  stdout?: boolean;
+  /**
+   * Install a mocha reporter inside Cypress so `spec.started` and `test.finished`
+   * events arrive as work happens, rather than in a burst when each worker exits.
+   *
+   * This replaces mocha's per-test tree in the console with an equivalent rendering;
+   * Cypress's own output (run banner, per-spec results, summary table) is unaffected.
+   * Ignored with a warning when `cypress.reporter` is already set.
+   */
+  live?: boolean;
+}
+
+/** `true` enables the event log with default settings. */
+export type EventsOption = boolean | EventsConfig;
+
 /** Lifecycle hooks. */
 export interface PoolRunnerHooks {
   beforeAll?: () => void | Promise<void>;
@@ -62,6 +94,8 @@ export interface PoolRunnerConfig {
   hooks?: PoolRunnerHooks;
   /** Machine-readable report outputs. */
   report?: ReportConfig;
+  /** NDJSON event stream, for live viewers and post-run search. */
+  events?: EventsOption;
 }
 
 // ---------------------------------------------------------------------------
@@ -82,6 +116,8 @@ export interface WorkerJob {
   instanceName: string;
   specs: string[];
   cypress?: CypressPassthrough;
+  /** Absolute path to the live mocha reporter, when `events.live` is on. */
+  reporter?: string;
 }
 
 /** Per-spec result from one worker run. */
@@ -93,6 +129,12 @@ export interface SpecResult {
   passes: number;
   failures: number;
   durationMs: number;
+  /**
+   * Absolute paths of screenshots Cypress captured for this spec, as it resolved them —
+   * so a consumer never has to know where `screenshotsFolder` points. Empty when the run
+   * captured none; absent only when the result did not come from a Cypress run.
+   */
+  screenshots?: string[];
 }
 
 /** Final per-spec outcome across the first pass and any retries. */

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { RunEvent } from '../src/events';
 import { runPool } from '../src/orchestrator';
 import type { PoolRunnerConfig } from '../src/types';
 
@@ -164,6 +165,147 @@ describe('runPool (integration, real forks via stub worker)', () => {
     expect(calls.filter((c) => c.startsWith('afterWorker:'))).toHaveLength(2);
     expect(calls[0]).toBe('beforeAll');
     expect(calls.at(-1)).toBe('afterAll');
+  });
+
+  it('writes an NDJSON event log describing the whole run', async () => {
+    const config: PoolRunnerConfig = {
+      concurrency: 2,
+      specs: 'cypress/e2e/**/*.cy.ts',
+      timingsFile,
+      events: { dir: join(tmp, 'runs') },
+      pool: [
+        { name: 'alpha', env: { CYPRESS_BASE_URL: 'http://alpha' } },
+        { name: 'beta', env: { CYPRESS_BASE_URL: 'http://beta', CYPRESS_FORCE_FAIL: '1' } },
+      ],
+    };
+
+    await runPool(config, { cwd: projectCwd, workerModule, runId: 'run-test' });
+
+    const events = readFileSync(join(tmp, 'runs', 'run-test.ndjson'), 'utf8')
+      .split('\n')
+      .filter((l) => l.length > 0)
+      .map((l) => JSON.parse(l) as RunEvent);
+
+    // seq is gapless and monotonic across interleaved workers — the consumer's total order.
+    expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
+
+    const started = events[0];
+    expect(started?.type).toBe('run.started');
+    expect(started?.type === 'run.started' && started.workers).toBe(2);
+    expect(started?.type === 'run.started' && started.instances.sort()).toEqual(['alpha', 'beta']);
+
+    // Both slots start, and every spec is accounted for exactly once.
+    expect(events.filter((e) => e.type === 'worker.started')).toHaveLength(2);
+    expect(events.filter((e) => e.type === 'worker.finished')).toHaveLength(2);
+    const specs = events.filter((e) => e.type === 'spec.finished');
+    expect(specs).toHaveLength(4);
+    expect(specs.every((e) => e.type === 'spec.finished' && typeof e.worker === 'number')).toBe(
+      true,
+    );
+
+    // Orchestrator-level output is tagged worker: null — the "outside the runner" region.
+    const orchestratorLines = events.filter((e) => e.type === 'line' && e.worker === null);
+    expect(orchestratorLines.length).toBeGreaterThan(0);
+
+    const finished = events.at(-1);
+    expect(finished?.type).toBe('run.finished');
+    expect(finished?.type === 'run.finished' && finished.failed).toBe(true);
+    expect(finished?.type === 'run.finished' && finished.totalSpecs).toBe(4);
+  });
+
+  it('lifts live reporter output into spec.started and test.finished events', async () => {
+    const config: PoolRunnerConfig = {
+      concurrency: 2,
+      specs: 'cypress/e2e/**/*.cy.ts',
+      timingsFile,
+      events: { file: join(tmp, 'live.ndjson'), live: true },
+      pool: [
+        { name: 'alpha', env: { CYPRESS_BASE_URL: 'http://alpha' } },
+        { name: 'beta', env: { CYPRESS_BASE_URL: 'http://beta', CYPRESS_FORCE_FAIL: '1' } },
+      ],
+    };
+
+    await runPool(config, { cwd: projectCwd, workerModule });
+
+    const events = readFileSync(join(tmp, 'live.ndjson'), 'utf8')
+      .split('\n')
+      .filter((l) => l.length > 0)
+      .map((l) => JSON.parse(l) as RunEvent);
+
+    // One of each per spec, attributed to the worker that emitted it.
+    expect(events.filter((e) => e.type === 'spec.started')).toHaveLength(4);
+    const tests = events.filter((e) => e.type === 'test.finished');
+    expect(tests).toHaveLength(4);
+    expect(tests.every((e) => e.type === 'test.finished' && typeof e.worker === 'number')).toBe(
+      true,
+    );
+
+    // The failing instance's tests carry their error; the reporter lines themselves
+    // must not also show up as raw `line` events.
+    const failed = tests.filter((e) => e.type === 'test.finished' && e.state === 'failed');
+    expect(failed).toHaveLength(2);
+    expect(failed[0]?.type === 'test.finished' && failed[0].error).toBe('expected 1 to equal 2');
+    expect(events.some((e) => e.type === 'line' && e.text.includes('##cpr'))).toBe(false);
+
+    // The structured extras survive the reporter → orchestrator hop: the unflattened title, and
+    // the failure's own location (which is what spares a consumer from scanning the spec).
+    const first = failed[0];
+    expect(first?.type === 'test.finished' && first.titlePath).toEqual([
+      'cypress/e2e/b.cy.ts',
+      'works',
+    ]);
+    expect(first?.type === 'test.finished' && first.location).toEqual({
+      file: 'cypress/e2e/b.cy.ts',
+      line: 7,
+      column: 42,
+    });
+
+    // Passing tests carry the title path but no location — there is no failure to point at.
+    const passed = tests.find((e) => e.type === 'test.finished' && e.state === 'passed');
+    expect(passed?.type === 'test.finished' && passed.location).toBeUndefined();
+    expect(passed?.type === 'test.finished' && passed.titlePath).toHaveLength(2);
+  });
+
+  it('leaves a user-configured cypress reporter alone', async () => {
+    const config: PoolRunnerConfig = {
+      concurrency: 1,
+      specs: 'cypress/e2e/**/*.cy.ts',
+      timingsFile,
+      events: { file: join(tmp, 'clash.ndjson'), live: true },
+      cypress: { reporter: 'mochawesome' },
+      pool: [{ name: 'alpha', env: { CYPRESS_BASE_URL: 'http://alpha' } }],
+    };
+
+    await runPool(config, { cwd: projectCwd, workerModule });
+
+    const events = readFileSync(join(tmp, 'clash.ndjson'), 'utf8')
+      .split('\n')
+      .filter((l) => l.length > 0)
+      .map((l) => JSON.parse(l) as RunEvent);
+
+    expect(events.filter((e) => e.type === 'test.finished')).toHaveLength(0);
+    expect(
+      events.some((e) => e.type === 'line' && e.text.includes('events.live ignored')),
+    ).toBe(true);
+  });
+
+  it('records a run.failed event when the run cannot start', async () => {
+    const config: PoolRunnerConfig = {
+      concurrency: 1,
+      specs: 'cypress/e2e/**/*.nope.ts',
+      timingsFile,
+      events: { file: join(tmp, 'fail.ndjson') },
+      pool: [{ name: 'alpha', env: { CYPRESS_BASE_URL: 'http://alpha' } }],
+    };
+
+    await expect(runPool(config, { cwd: projectCwd, workerModule })).rejects.toThrow(/No specs/);
+
+    const events = readFileSync(join(tmp, 'fail.ndjson'), 'utf8')
+      .split('\n')
+      .filter((l) => l.length > 0)
+      .map((l) => JSON.parse(l) as RunEvent);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.type).toBe('run.failed');
   });
 
   it('fails a slot cleanly when beforeWorker throws', async () => {

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { createJiti } from 'jiti';
 import { z } from 'zod';
-import type { PoolRunnerConfig } from './types';
+import type { EventsOption, PoolRunnerConfig } from './types';
 
 const CONFIG_FILENAMES = [
   'cypress-pool-runner.config.ts',
@@ -33,6 +33,17 @@ const configSchema = z.object({
       json: z.string().optional(),
       junit: z.string().optional(),
     })
+    .optional(),
+  events: z
+    .union([
+      z.boolean(),
+      z.object({
+        dir: z.string().optional(),
+        file: z.string().optional(),
+        stdout: z.boolean().optional(),
+        live: z.boolean().optional(),
+      }),
+    ])
     .optional(),
 });
 
@@ -96,6 +107,36 @@ export interface CliOverrides {
   retries?: number;
   reportJson?: string;
   reportJunit?: string;
+  events?: boolean;
+  eventsDir?: string;
+  eventsFile?: string;
+  eventsStdout?: boolean;
+  eventsLive?: boolean;
+}
+
+/**
+ * Merge the event-log flags over whatever the config file declared. Any one of the
+ * flags turns the log on, so `--events-file x` alone is enough.
+ */
+function mergeEvents(
+  current: EventsOption | undefined,
+  overrides: CliOverrides,
+): EventsOption | undefined {
+  const asked =
+    overrides.events === true ||
+    overrides.eventsStdout === true ||
+    overrides.eventsLive === true ||
+    overrides.eventsDir !== undefined ||
+    overrides.eventsFile !== undefined;
+  if (!asked) return current;
+
+  return {
+    ...(typeof current === 'object' ? current : {}),
+    ...(overrides.eventsDir !== undefined ? { dir: overrides.eventsDir } : {}),
+    ...(overrides.eventsFile !== undefined ? { file: overrides.eventsFile } : {}),
+    ...(overrides.eventsStdout === true ? { stdout: true } : {}),
+    ...(overrides.eventsLive === true ? { live: true } : {}),
+  };
 }
 
 /** Apply CLI flag overrides on top of a loaded config. */
@@ -110,5 +151,6 @@ export function applyOverrides(config: PoolRunnerConfig, overrides: CliOverrides
     specs: overrides.spec ?? config.specs,
     retries: overrides.retries ?? config.retries,
     report: report.json || report.junit ? report : config.report,
+    events: mergeEvents(config.events, overrides),
   };
 }
