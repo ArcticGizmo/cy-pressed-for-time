@@ -35,8 +35,14 @@ export { EVENTS_PROTOCOL, DEFAULT_EVENTS_DIR } from './events';
  * Identity helper that gives editors full type-checking and autocomplete for a
  * `cypress-pool-runner.config.ts` file.
  *
+ * `pool` is optional — omit it to run a plain suite in parallel across `concurrency`
+ * slots, all sharing the ambient environment.
+ *
  * @example
  * import { defineConfig } from 'cypress-pool-runner';
+ * // Just parallelize — no pool needed:
+ * export default defineConfig({ concurrency: 4, specs: 'cypress/e2e/**' });
+ * // Or split traffic across environment profiles:
  * export default defineConfig({ concurrency: 4, specs: 'cypress/e2e/**', pool: [...] });
  */
 export function defineConfig(config: PoolRunnerConfig): PoolRunnerConfig {

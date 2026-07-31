@@ -82,8 +82,13 @@ export interface PoolRunnerConfig {
   concurrency: number;
   /** Spec glob, or array of globs, passed to discovery. */
   specs: string | string[];
-  /** The pool of environment profiles to distribute work across. */
-  pool: PoolEntry[];
+  /**
+   * The pool of environment profiles to distribute work across. Optional: when omitted,
+   * a single `default` instance with no env overrides is used, so a plain suite still
+   * runs in parallel across `concurrency` slots — the parallelism alone is a speed-up,
+   * even without dedicated per-instance profiles.
+   */
+  pool?: PoolEntry[];
   /** Times a failed spec is retried (on a different instance). Defaults to 0. */
   retries?: number;
   /** Where per-spec timing data is persisted for balanced distribution. */

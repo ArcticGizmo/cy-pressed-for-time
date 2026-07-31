@@ -2,7 +2,14 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { createJiti } from 'jiti';
 import { z } from 'zod';
-import type { EventsOption, PoolRunnerConfig } from './types';
+import type { EventsOption, PoolEntry, PoolRunnerConfig } from './types';
+
+/**
+ * Fallback pool used when a config declares none: a single instance with no env
+ * overrides. Workers inherit the ambient environment, so a plain suite parallelizes
+ * across `concurrency` slots without defining any environment profiles.
+ */
+export const DEFAULT_POOL: PoolEntry[] = [{ name: 'default', env: {} }];
 
 const CONFIG_FILENAMES = [
   'cypress-pool-runner.config.ts',
@@ -23,7 +30,10 @@ const poolEntrySchema = z.object({
 const configSchema = z.object({
   concurrency: z.number().int().positive(),
   specs: z.union([z.string().min(1), z.array(z.string().min(1)).nonempty()]),
-  pool: z.array(poolEntrySchema).nonempty(),
+  pool: z
+    .array(poolEntrySchema)
+    .nonempty()
+    .default(DEFAULT_POOL as [PoolEntry, ...PoolEntry[]]),
   retries: z.number().int().nonnegative().optional(),
   timingsFile: z.string().optional(),
   cypress: z.record(z.unknown()).optional(),

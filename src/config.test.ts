@@ -19,7 +19,12 @@ describe('validateConfig', () => {
     );
   });
 
-  it('rejects an empty pool', () => {
+  it('defaults the pool to a single "default" instance when omitted', () => {
+    const result = validateConfig({ concurrency: 4, specs: 'x' });
+    expect(result.pool).toEqual([{ name: 'default', env: {} }]);
+  });
+
+  it('rejects an explicitly empty pool', () => {
     expect(() => validateConfig({ concurrency: 1, specs: 'x', pool: [] })).toThrow(/pool/);
   });
 

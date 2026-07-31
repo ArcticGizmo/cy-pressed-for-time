@@ -64,6 +64,24 @@ describe('runPool (integration, real forks via stub worker)', () => {
     expect(alpha.every((r) => r.status === 'passed')).toBe(true);
   });
 
+  it('runs a plain suite in parallel with no pool configured', async () => {
+    const config: PoolRunnerConfig = {
+      concurrency: 2,
+      specs: 'cypress/e2e/**/*.cy.ts',
+      timingsFile,
+      // No pool: falls back to a single "default" instance shared across both slots.
+    };
+
+    const summary = await runPool(config, { cwd: projectCwd, workerModule });
+
+    // 4 specs split across 2 workers, all on the default instance, all passing.
+    expect(summary.totalSpecs).toBe(4);
+    expect(summary.failed).toBe(false);
+    expect(summary.totalPassed).toBe(4);
+    expect(summary.workerResults.length).toBe(2);
+    expect(summary.workerResults.every((r) => r.instanceName === 'default')).toBe(true);
+  });
+
   it('reports a clean pass when no instance fails', async () => {
     const config: PoolRunnerConfig = {
       concurrency: 2,

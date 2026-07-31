@@ -4,7 +4,47 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] — Unreleased
+## [0.3.0] — 2026-07-31
+
+### Added
+
+- **Optional `pool`.** Omitting `pool` now falls back to a single `default` instance
+  with no env overrides, so a plain suite runs in parallel across `concurrency` slots
+  without defining any environment profiles — the parallelism alone is a speed-up. An
+  explicitly empty `pool: []` is still rejected.
+
+## [0.2.0] — 2026-07-30
+
+### Added
+
+- **NDJSON event stream** — every line of worker output tagged with its slot, plus
+  lifecycle events (`run.started`, `worker.started`, `line`, `spec.finished`,
+  `worker.finished`, `retry.started`, `run.finished`, `run.failed`), written to a
+  per-run log or streamed on stdout. Event types are exported from the package root;
+  the protocol is documented in [`docs/events.md`](./docs/events.md).
+- **Screenshot paths on `spec.finished`** — the absolute paths Cypress captured, as Cypress
+  resolved them, so a consumer never has to guess a project's `screenshotsFolder` or reconstruct
+  Cypress' screenshot filename scheme.
+- **Live per-test events** (`events.live` / `--events-live`) — a mocha reporter loaded
+  inside Cypress emits `spec.started` and `test.finished` as work happens, instead of
+  only at worker exit. Stands down with a warning if `cypress.reporter` is already set.
+  Each test carries `titlePath` (the suite/test titles unflattened, which a joined title
+  cannot express) and, for failures, `location` — the file, line and column of the failing
+  statement from Cypress' own code frame, so a consumer never has to infer it by reading
+  the spec.
+- **CLI event-log flags** — `--events`, `--events-dir`, `--events-file`,
+  `--events-stdout`, and `--events-live` on `cypress-pool-runner run`.
+
+### Fixed
+
+- **Spec paths from Cypress are normalized to POSIX.** On Windows the Module API reports
+  `cypress\e2e\a.cy.ts`, while specs are identified everywhere else by the forward-slash
+  path the glob produced. The timings file was therefore written with keys that could
+  never be looked up, silently disabling timings-based distribution on Windows — every
+  spec fell back to the unknown-spec average. Report rows and event correlation were
+  affected the same way.
+
+## [0.1.0] — 2026-07-29
 
 Initial release.
 
@@ -23,33 +63,8 @@ Initial release.
 - **Lifecycle hooks** — `beforeAll`, `afterAll`, `beforeWorker`, `afterWorker`,
   run in the orchestrator's Node context for tenant seed/reset.
 - **Reports** — JSON summary and JUnit XML output.
-- **NDJSON event stream** — every line of worker output tagged with its slot, plus
-  lifecycle events (`run.started`, `worker.started`, `line`, `spec.finished`,
-  `worker.finished`, `retry.started`, `run.finished`, `run.failed`), written to a
-  per-run log or streamed on stdout. Event types are exported from the package root;
-  the protocol is documented in [`docs/events.md`](./docs/events.md).
-- **Screenshot paths on `spec.finished`** — the absolute paths Cypress captured, as Cypress
-  resolved them, so a consumer never has to guess a project's `screenshotsFolder` or reconstruct
-  Cypress' screenshot filename scheme.
-- **Live per-test events** (`events.live` / `--events-live`) — a mocha reporter loaded
-  inside Cypress emits `spec.started` and `test.finished` as work happens, instead of
-  only at worker exit. Stands down with a warning if `cypress.reporter` is already set.
-  Each test carries `titlePath` (the suite/test titles unflattened, which a joined title
-  cannot express) and, for failures, `location` — the file, line and column of the failing
-  statement from Cypress' own code frame, so a consumer never has to infer it by reading
-  the spec.
 - **CLI** — `cypress-pool-runner run` with `--concurrency`, `--spec`, `--pool`,
-  `--config`, `--retries`, `--report-json`, `--report-junit`, `--events`,
-  `--events-dir`, `--events-file`, `--events-stdout`, `--events-live`, and `--dry-run`.
-
-### Fixed
-
-- **Spec paths from Cypress are normalized to POSIX.** On Windows the Module API reports
-  `cypress\e2e\a.cy.ts`, while specs are identified everywhere else by the forward-slash
-  path the glob produced. The timings file was therefore written with keys that could
-  never be looked up, silently disabling timings-based distribution on Windows — every
-  spec fell back to the unknown-spec average. Report rows and event correlation were
-  affected the same way.
+  `--config`, `--retries`, `--report-json`, `--report-junit`, and `--dry-run`.
 
 ### Notes
 

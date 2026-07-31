@@ -1,6 +1,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_POOL } from './config';
 import { allocateSlots } from './pool';
 import {
   createEventLog,
@@ -136,7 +137,7 @@ export async function buildPlan(
     throw new Error(`No specs matched: ${JSON.stringify(config.specs)}`);
   }
 
-  const { slots, warnings } = allocateSlots(config.pool, config.concurrency);
+  const { slots, warnings } = allocateSlots(config.pool ?? DEFAULT_POOL, config.concurrency);
 
   const timingsFile = config.timingsFile ?? DEFAULT_TIMINGS_FILE;
   const timings = await loadTimings(timingsFile, cwd);
@@ -241,7 +242,7 @@ export async function runPool(
         );
         const retryJobs = buildRetryJobs(
           failed,
-          config.pool,
+          config.pool ?? DEFAULT_POOL,
           plan.slots.length + allResults.length,
         );
         const retryResults = await runJobs(ctx, retryJobs, attempt + 1);

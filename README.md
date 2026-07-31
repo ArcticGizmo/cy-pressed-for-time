@@ -72,6 +72,17 @@ npx cypress-pool-runner run
 npx cypress-pool-runner run --dry-run   # preview allocation + spec buckets
 ```
 
+**No pool? No problem.** `pool` is optional. Omit it and every worker runs against your
+ambient environment — the parallelism alone is a speed boost, no environment profiles
+required:
+
+```ts
+export default defineConfig({
+  concurrency: 6, // 6 workers, all on one default instance
+  specs: 'cypress/e2e/**/*.cy.ts',
+});
+```
+
 ## How it works
 
 1. **Discover** spec files from your glob.
@@ -99,7 +110,7 @@ base URL — no plugin required. Non-prefixed variables are available to your
 |--------|------|---------|-------------|
 | `concurrency` | `number` | — | Total parallel worker slots. |
 | `specs` | `string \| string[]` | — | Spec glob(s). |
-| `pool` | `PoolEntry[]` | — | Environment profiles (see below). |
+| `pool` | `PoolEntry[]` | `[{ name: 'default', env: {} }]` | Environment profiles (see below). Omit to run every worker against the ambient environment. |
 | `retries` | `number` | `0` | Times a failed spec is retried on a different instance. |
 | `timingsFile` | `string` | `.cypress-pool-runner/timings.json` | Where spec durations are persisted. |
 | `cypress` | `object` | — | Options forwarded to `cypress.run()` (e.g. `browser`, `headed`). |
@@ -188,6 +199,13 @@ import type { RunEvent } from 'cypress-pool-runner';
 Full protocol reference: [`docs/events.md`](./docs/events.md).
 
 ## Recipes
+
+**Just parallelize — no pool**
+
+```ts
+export default defineConfig({ concurrency: 6, specs: 'cypress/e2e/**/*.cy.ts' });
+// 6 workers share one default instance; specs spread across them.
+```
 
 **Share one instance, split traffic 70/30**
 
