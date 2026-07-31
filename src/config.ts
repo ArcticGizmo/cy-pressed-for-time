@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
 import { createJiti } from 'jiti';
 import { z } from 'zod';
@@ -10,6 +11,15 @@ import type { EventsOption, PoolEntry, PoolRunnerConfig } from './types';
  * across `concurrency` slots without defining any environment profiles.
  */
 export const DEFAULT_POOL: PoolEntry[] = [{ name: 'default', env: {} }];
+
+/**
+ * Default spec glob when none is configured. Matches Cypress's own default e2e pattern,
+ * so a config-less run discovers the same specs `cypress run` would.
+ */
+export const DEFAULT_SPECS = 'cypress/e2e/**/*.cy.{js,jsx,ts,tsx}';
+
+/** Default parallel worker slots when none is configured: one per available CPU. */
+export const defaultConcurrency = (): number => Math.max(1, availableParallelism());
 
 const CONFIG_FILENAMES = [
   'cypress-pool-runner.config.ts',
@@ -28,12 +38,20 @@ const poolEntrySchema = z.object({
 });
 
 const configSchema = z.object({
-  concurrency: z.number().int().positive(),
-  specs: z.union([z.string().min(1), z.array(z.string().min(1)).nonempty()]),
-  pool: z
-    .array(poolEntrySchema)
-    .nonempty()
-    .default(DEFAULT_POOL as [PoolEntry, ...PoolEntry[]]),
+  concurrency: z.number().int().positive().default(defaultConcurrency),
+  specs: z
+    .union([z.string().min(1), z.array(z.string().min(1)).nonempty()])
+    .default(DEFAULT_SPECS),
+  // An explicitly empty pool is treated the same as omitting it: fall back to
+  // DEFAULT_POOL rather than rejecting. `.default()` only fires on `undefined`, so
+  // preprocess maps `[]` to `undefined` before the array validation runs.
+  pool: z.preprocess(
+    (value) => (Array.isArray(value) && value.length === 0 ? undefined : value),
+    z
+      .array(poolEntrySchema)
+      .nonempty()
+      .default(DEFAULT_POOL as [PoolEntry, ...PoolEntry[]]),
+  ),
   retries: z.number().int().nonnegative().optional(),
   timingsFile: z.string().optional(),
   cypress: z.record(z.unknown()).optional(),
@@ -97,10 +115,10 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<PoolR
     : findConfigFile(cwd);
 
   if (!file) {
-    throw new Error(
-      'No config file found. Create a cypress-pool-runner.config.ts (or .js/.mjs/.cjs) ' +
-        'in this directory, or pass --config <file>.',
-    );
+    // The config file is optional. With nothing on disk and no explicit --config,
+    // fall back to defaults: schema defaults supply concurrency/specs/pool, so a bare
+    // `run` (or CLI flags alone) still works for anyone who just wants the parallelism.
+    return validateConfig({});
   }
   if (!existsSync(file)) {
     throw new Error(`Config file not found: ${file}`);

@@ -83,6 +83,14 @@ export default defineConfig({
 });
 ```
 
+**No config file? Also fine.** The config file itself is optional. With no
+`cypress-pool-runner.config.*` on disk, `concurrency` defaults to one worker per
+available CPU and `specs` to Cypress's default e2e glob, so you can run on flags alone:
+
+```bash
+npx cypress-pool-runner run --concurrency 6 --spec 'cypress/e2e/**/*.cy.ts'
+```
+
 ## How it works
 
 1. **Discover** spec files from your glob.
@@ -108,8 +116,8 @@ base URL — no plugin required. Non-prefixed variables are available to your
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `concurrency` | `number` | — | Total parallel worker slots. |
-| `specs` | `string \| string[]` | — | Spec glob(s). |
+| `concurrency` | `number` | one per available CPU | Total parallel worker slots. |
+| `specs` | `string \| string[]` | `cypress/e2e/**/*.cy.{js,jsx,ts,tsx}` | Spec glob(s). |
 | `pool` | `PoolEntry[]` | `[{ name: 'default', env: {} }]` | Environment profiles (see below). Omit to run every worker against the ambient environment. |
 | `retries` | `number` | `0` | Times a failed spec is retried on a different instance. |
 | `timingsFile` | `string` | `.cypress-pool-runner/timings.json` | Where spec durations are persisted. |

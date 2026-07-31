@@ -1,5 +1,6 @@
+import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { applyOverrides, validateConfig } from './config';
+import { applyOverrides, loadConfig, validateConfig } from './config';
 import type { PoolRunnerConfig } from './types';
 
 const valid: PoolRunnerConfig = {
@@ -13,10 +14,10 @@ describe('validateConfig', () => {
     expect(validateConfig(valid)).toMatchObject({ concurrency: 4 });
   });
 
-  it('rejects a missing concurrency with a readable error', () => {
-    expect(() => validateConfig({ specs: 'x', pool: [{ name: 'a', env: {} }] })).toThrow(
-      /concurrency/,
-    );
+  it('rejects an invalid concurrency with a readable error', () => {
+    expect(() =>
+      validateConfig({ concurrency: 0, specs: 'x', pool: [{ name: 'a', env: {} }] }),
+    ).toThrow(/concurrency/);
   });
 
   it('defaults the pool to a single "default" instance when omitted', () => {
@@ -24,14 +25,38 @@ describe('validateConfig', () => {
     expect(result.pool).toEqual([{ name: 'default', env: {} }]);
   });
 
-  it('rejects an explicitly empty pool', () => {
-    expect(() => validateConfig({ concurrency: 1, specs: 'x', pool: [] })).toThrow(/pool/);
+  it('defaults the pool when explicitly empty', () => {
+    const result = validateConfig({ concurrency: 1, specs: 'x', pool: [] });
+    expect(result.pool).toEqual([{ name: 'default', env: {} }]);
+  });
+
+  it('supplies defaults for concurrency and specs when omitted', () => {
+    const result = validateConfig({});
+    expect(result.concurrency).toBeGreaterThanOrEqual(1);
+    expect(result.specs).toBe('cypress/e2e/**/*.cy.{js,jsx,ts,tsx}');
+    expect(result.pool).toEqual([{ name: 'default', env: {} }]);
   });
 
   it('rejects non-string env values', () => {
     expect(() =>
       validateConfig({ concurrency: 1, specs: 'x', pool: [{ name: 'a', env: { PORT: 8080 } }] }),
     ).toThrow();
+  });
+});
+
+describe('loadConfig', () => {
+  it('falls back to defaults when no config file is present', async () => {
+    // `src/` has no cypress-pool-runner.config.*, and discovery is non-recursive.
+    const result = await loadConfig({ cwd: resolve(process.cwd(), 'src') });
+    expect(result.concurrency).toBeGreaterThanOrEqual(1);
+    expect(result.specs).toBe('cypress/e2e/**/*.cy.{js,jsx,ts,tsx}');
+    expect(result.pool).toEqual([{ name: 'default', env: {} }]);
+  });
+
+  it('still errors when an explicit --config path is missing', async () => {
+    await expect(loadConfig({ configPath: 'nope.config.ts' })).rejects.toThrow(
+      /Config file not found/,
+    );
   });
 });
 

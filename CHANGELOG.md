@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] — 2026-07-31
+
+### Added
+
+- **Optional config file.** Running with no `cypress-pool-runner.config.*` on disk (and
+  no `--config`) now falls back to defaults instead of erroring, so anyone who just wants
+  the parallelism can run `cypress-pool-runner run` with CLI flags alone. `concurrency`
+  defaults to one worker per available CPU and `specs` to Cypress's default e2e glob
+  (`cypress/e2e/**/*.cy.{js,jsx,ts,tsx}`). Passing an explicit `--config` path that does
+  not exist is still an error.
+
 ## [0.3.0] — 2026-07-31
 
 ### Added
@@ -11,7 +22,8 @@ All notable changes to this project are documented here. The format follows
 - **Optional `pool`.** Omitting `pool` now falls back to a single `default` instance
   with no env overrides, so a plain suite runs in parallel across `concurrency` slots
   without defining any environment profiles — the parallelism alone is a speed-up. An
-  explicitly empty `pool: []` is still rejected.
+  explicitly empty `pool: []` is treated the same as omitting it (falls back to the
+  `default` instance) rather than being rejected.
 
 ## [0.2.0] — 2026-07-30
 

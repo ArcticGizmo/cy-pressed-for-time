@@ -1,6 +1,6 @@
 {
   "name": "cypress-pool-runner",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Run Cypress specs in parallel across a pool of environment profiles, dividing traffic by weight.",
   "type": "module",
   "license": "MIT",
